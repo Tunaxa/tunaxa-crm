@@ -9,6 +9,7 @@
     "migrate": "node run-migrations.js",
     "seed": "node backend/db/seed.js",
     "lint": "eslint . --ext .ts,.tsx,.js,.jsx",
+    "typecheck": "tsc --noEmit -p web/tsconfig.json",
     "migrate:data": "node scripts/migrate-json-to-pg.js",
     "build": "vite build --config web/vite.config.ts",
     "preview": "vite preview --config web/vite.config.ts --host 127.0.0.1 --port 4173 --open",
