@@ -1,7 +1,5 @@
 import path from "node:path";
 import fs from "node:fs/promises";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { readDb, mutateDb } from "../store.js";
 import { auth } from "../middleware/auth.js";
 import { updateRecord } from "../services/resources.js";
@@ -9,8 +7,6 @@ import { updatedEvent, eventFor } from "../services/workflows.js";
 import { recordRevision } from "../services/revisions.js";
 import { requireRole } from "../middleware/rbac.js";
 import {
-  BUILT_IN_FIELDS,
-  OBJECT_MAP,
   id,
   now,
   auditEntry,
@@ -20,7 +16,6 @@ import {
   applyPartialUpdate,
   resources,
   paginateAndSort,
-  SERVER_OWNED_FIELDS,
 } from "../helpers.js";
 import { validate, ResourceSchema, BatchSchema } from "../services/validate.js";
 import {
@@ -41,6 +36,7 @@ import { repoFor } from "../db/repositories/index.js";
 import { PG_RESOURCES, pgToLegacy, legacyToPg } from "../db/legacy-shape.js";
 import { messageScope, hasMessageScope } from "../services/messageScope.js";
 import { hydrateMessageTracking } from "../services/messageTracking.js";
+import { validateDealPipeline } from "./pipeline-definitions.js";
 
 // Query params that are filters rather than paging controls. The legacy JSON
 // path applied these in JS after loading the whole file; forwarding them to the
@@ -247,26 +243,10 @@ const DEFAULT_SEARCH_FIELDS = [
   "contact",
 ];
 
-// Build the CSV header column order without scanning the whole dataset:
-// prefer the first record's keys (already field-masked), and fall back to the
-// built-in + custom field definitions so an empty dataset still gets a header.
-function csvColumns(db, resource, firstRow) {
-  if (firstRow && Object.keys(firstRow).length > 0) {
-    return Object.keys(firstRow);
-  }
-
-  const builtIn = (BUILT_IN_FIELDS[resource] || []).map((field) => field.key);
-  const object = OBJECT_MAP[resource];
-  const custom = object
-    ? (db.customFields || [])
-        .filter(
-          (field) =>
-            String(field.object || "").toLowerCase() === object.toLowerCase(),
-        )
-        .map((field) => field.key)
-    : [];
-
-  return [...new Set([...builtIn, ...custom])];
+function buildCsvRow(columns, row) {
+  return columns
+    .map((column) => `"${String(row[column] ?? "").replaceAll('"', '""')}"`)
+    .join(",");
 }
 
 export default function registerResourceRoutes(app) {
@@ -348,13 +328,6 @@ export default function registerResourceRoutes(app) {
     // ── Legacy JSON path: all other resources ──────────────────────────────
     const db = req.db || (await readDb());
 
-    const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(
-      50,
-      Math.max(1, Number(req.query.limit) || 20),
-    );
-    const start = (page - 1) * limit;
-
     let rows = db[req.params.resource] || [];
 
     const q = String(req.query.q || "")
@@ -415,6 +388,7 @@ export default function registerResourceRoutes(app) {
           (item) => String(item.channel || "").toLowerCase() === "email",
         );
       }
+      rows = await hydrateMessageTracking(rows, tenantOf(req));
     }
 
     // Compounds with q / type / recordId above, and feeds the pagination
@@ -425,34 +399,12 @@ export default function registerResourceRoutes(app) {
       rows = rows.map((item) => applyFieldMasking(item, req.fieldPerms));
     }
 
-    // AXA-128: pagination for messages. Only switch shapes when the caller
-    // actually asks to page: the long-standing `/api/messages` contract is a
-    // bare array, and callers that pass page/limit (the inbox UI) still get the
-    // paginated envelope.
-    if (
-      req.params.resource === "messages" &&
-      (req.query.page !== undefined || req.query.limit !== undefined)
-    ) {
-      const total = rows.length;
-      const paginatedRows = rows.slice(start, start + limit);
-
-      return res.json({
-        items: paginatedRows,
-        total,
-        page,
-        limit,
-        hasMore: start + limit < total,
-      });
-    }
-
-    res.json(rows);
+    res.json(paginateAndSort(rows, req.query));
   });
 
 
   app.get("/api/:resource/export.csv", auth, async (req, res, next) => {
     if (!resources.has(req.params.resource)) return next();
-
-    const db = req.db || (await readDb());
 
     let rows;
     if (PG_RESOURCES.has(req.params.resource)) {

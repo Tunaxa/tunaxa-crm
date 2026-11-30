@@ -124,22 +124,44 @@ export default function registerAuthRoutes(app) {
     });
   });
 
-  app.post('/api/auth/refresh', authLimiter, async (req, res) => {
-    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
-    if (!token) return res.status(401).json({ error: 'Unauthorized' });
-    const result = await mutateDb(db => {
-      const session = db.sessions.find(x => x.token === token);
-      if (!session || sessionIsExpired(session)) return { error: 'Session expired' };
-      const user = db.users.find(x => x.id === session.userId);
-      if (!user) return { error: 'User not found' };
+  app.post('/api/auth/refresh', refreshLimiter, async (req, res) => {
+    const presented = readPresentedToken(req);
+    if (!presented) return res.status(401).json({ error: 'Unauthorized' });
 
-      const nextToken = crypto.randomBytes(32).toString('hex');
-      db.sessions = db.sessions.filter(x => x.token !== token);
-      db.sessions.push({ token: nextToken, userId: user.id, createdAt: now(), expiresAt: sessionExpiresAt() });
-      return { token: nextToken };
+    const result = await mutateDb(db => {
+      const legacy = presented.source === 'body-access' || presented.source === 'bearer';
+      const session = legacy
+        ? db.sessions.find(candidate => candidate.token === presented.value)
+        : findRefreshSession(db, presented.value);
+      const rotated = legacy
+        ? rotateLegacyAccessToken(db, presented.value)
+        : rotateRefreshToken(db, presented.value);
+
+      if (rotated.reuseDetected) {
+        const user = db.users.find(candidate => candidate.id === session?.userId);
+        db.audit.unshift({
+          id: id('audit'),
+          action: `Refresh token reuse detected${user ? ` for ${user.name}` : ''}`,
+          actor: user?.name || 'system',
+          createdAt: now(),
+        });
+      }
+
+      return rotated;
     });
-    if (result.error) return res.status(401).json({ error: result.error });
-    res.json(result);
+
+    if (result.error) {
+      clearRefreshCookie(res);
+      return res.status(401).json({ error: result.error });
+    }
+
+    if (!result.legacy) setRefreshCookie(res, result.refreshToken);
+    res.json({
+      token: result.accessToken,
+      refreshToken: result.legacy ? undefined : result.refreshToken,
+      expiresIn: result.expiresIn,
+      user: publicUser(result.user),
+    });
   });
 
   /**

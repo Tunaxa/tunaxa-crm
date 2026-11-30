@@ -264,6 +264,8 @@ registerV1AssociationRoutes(app);
 registerWebhookRoutes(app);
 
 registerAuthRoutes(app);
+registerSchemaRoutes(app);
+registerInvitationRoutes(app);
 registerHealthRoutes(app);
 registerSettingsRoutes(app);
 registerIntegrationRoutes(app);
