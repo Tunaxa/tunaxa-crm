@@ -5,9 +5,10 @@ dist/
 .vscode
 *.log
 docs/*
+!docs/api-query-params.md
 backend/uploads/
 backend/backups/
 backend/data/db.json
-backend/__tests__/test-db.json
+backend/__tests__/test-db*.json
 .opencode/
 .vscode/

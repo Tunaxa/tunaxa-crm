@@ -4679,28 +4679,6 @@ tbody tr:hover {
     display: none;
   }
 }
-.toast-stack {
-  position: fixed;
-  right: 22px;
-  bottom: 22px;
-  display: grid;
-  gap: 10px;
-  z-index: 9999;
-}
-.app-toast {
-  min-width: 220px;
-  max-width: 360px;
-  padding: 13px 16px;
-  border-radius: 12px;
-  background: #111827;
-  color: #fff;
-  box-shadow: 0 14px 40px rgba(15, 23, 42, 0.2);
-  font-size: 13px;
-  font-weight: 700;
-}
-.app-toast.error {
-  background: #991b1b;
-}
 .loading-line {
   height: 4px;
   border-radius: 99px;
@@ -4726,6 +4704,35 @@ tbody tr:hover {
   padding: 60px;
   text-align: center;
   color: var(--ink-muted);
+}
+.route-fallback {
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.route-fallback__label {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.route-error {
+  min-height: 240px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.route-error p {
+  margin: 0;
+  color: var(--muted);
 }
 .record-count-grid {
   display: grid;
@@ -7708,15 +7715,6 @@ tbody tr:not(.no-hover):hover {
   border-radius: 18px;
 }
 
-/* Toasts */
-.app-toast {
-  border-radius: 11px;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
-}
-.app-toast.error {
-  background: #b91c1c;
-}
-
 /* Login */
 .login-card {
   border-radius: 18px;
@@ -9748,6 +9746,284 @@ summary:focus-visible,
   border: 0;
   border-radius: 0;
 }}
+/* Toast notifications */
+.toast-stack {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  z-index: 9999;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.app-toast {
+  position: relative;
+  width: 100%;
+  min-width: 220px;
+  overflow: hidden;
+  border-radius: 12px;
+  padding: 13px 16px 15px;
+  background: #111827;
+  color: #fff;
+  box-shadow: 0 14px 40px rgba(15, 23, 42, 0.2);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+.app-toast.error {
+  background: #991b1b;
+}
+
+.app-toast-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-toast-dismiss {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.app-toast-dismiss:hover {
+  opacity: 1;
+}
+
+.app-toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.75);
+  transform-origin: left;
+  animation: toast-progress linear forwards;
+}
+
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 600px) {
+  .toast-stack {
+    right: 16px;
+    bottom: 16px;
+    width: calc(100vw - 32px);
+  }
+}
+
+/* ---------- File upload ---------- */
+.file-upload {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+/* tokens.css defines the --color-* scale for light mode only; mirror the
+   theme-aware aliases so the component follows the app's dark theme too. */
+html.dark .file-upload {
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-text: var(--ink-primary);
+  --color-text-muted: var(--ink-muted);
+  --color-text-faint: var(--ink-faint);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-danger: var(--red);
+  --color-danger-bg: var(--red-bg);
+}
+
+.file-upload-dropzone {
+  display: grid;
+  gap: var(--space-1);
+  place-items: center;
+  padding: var(--space-6);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.file-upload-dropzone strong {
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.file-upload-dropzone:hover,
+.file-upload-dropzone:focus-visible {
+  border-color: var(--color-accent, var(--brand));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent, var(--brand)) 15%, transparent);
+}
+
+.file-upload-dropzone.is-dragging {
+  border-color: var(--color-accent, var(--brand));
+  background: var(--color-surface-2);
+}
+
+.file-upload.is-disabled .file-upload-dropzone {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.file-upload-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.file-upload-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.file-upload-preview,
+.file-upload-file-icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  object-fit: cover;
+}
+
+.file-upload-file-icon {
+  display: grid;
+  place-items: center;
+  color: var(--color-text-faint);
+  font-family: var(--font-family-mono);
+  font-size: 10px;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+}
+
+.file-upload-info {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.file-upload-name {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-upload-progress {
+  overflow: hidden;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-2);
+}
+
+.file-upload-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent, var(--brand));
+  transition: width 0.2s ease;
+}
+
+.file-upload.is-uploading .file-upload-progress-bar {
+  background: linear-gradient(
+    90deg,
+    var(--color-accent, var(--brand)),
+    var(--color-surface-2)
+  );
+  background-size: 200% 100%;
+  animation: file-upload-pulse 1.2s linear infinite;
+}
+
+@keyframes file-upload-pulse {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.file-upload-status {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.file-upload-error {
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.file-upload-batch-error {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg);
+}
+
+.file-upload-remove {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.file-upload-remove:hover:not(:disabled) {
+  border-color: var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-danger);
+}
+
+.file-upload-remove:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.file-upload-remove:focus-visible {
+  outline: 2px solid var(--color-accent, var(--brand));
+  outline-offset: 2px;
+}
 @media (max-width: 768px) {
   .app-shell {
     grid-template-columns: 1fr;
@@ -9757,10 +10033,11 @@ summary:focus-visible,
     position: fixed;
     top: 0;
     left: 0;
-    z-index: 1000;
-    width: 260px;
-    height: 100vh;
-    transform: translateX(-100%);
+    z-index: 50;
+    width: 220px;
+    height: 100dvh;
+    transform: translateX(-105%);
+    box-shadow: var(--shadow-lg);
     transition: transform 0.2s ease;
   }
 
@@ -9772,8 +10049,8 @@ summary:focus-visible,
     display: none;
     position: fixed;
     inset: 0;
-    z-index: 999;
-    background: rgba(0, 0, 0, 0.4);
+    z-index: 45;
+    background: rgba(15, 23, 42, 0.35);
   }
 
   .mobile-overlay.show {
@@ -9790,11 +10067,393 @@ summary:focus-visible,
 
   .pipeline-column,
   .task-column {
-    flex: 0 0 85vw;
-    max-width: 340px;
+    min-width: 0;
+    flex: 0 0 min(85vw, 340px);
   }
 
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
+  /* AXA-311: global search stays usable on small viewports. */
+  .search-overlay {
+    padding: 12px;
+  }
+
+  .global-search {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .search-group-label {
+    padding: 6px 10px 4px;
+    font-size: 9px;
+  }
+
+  .search-results button {
+    padding: 10px;
+  }
+
+  /* AXA-312: keep the connectivity banner readable on narrow screens. */
+  .offline-banner {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  .offline-banner__status {
+    flex: 1 1 100%;
+  }
+
+  .search-status {
+    padding: 8px 10px;
+  }
+}
+
+.data-table-container {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
+.data-table thead {
+  background: var(--surface-2);
+}
+
+.data-table th {
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 650;
+  vertical-align: middle;
+}
+
+.data-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-table tbody tr:hover td {
+  background: var(--surface-2);
+}
+
+.data-table-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+}
+
+.data-table-sort-btn {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.data-table-sort-btn:hover {
+  color: var(--brand);
+}
+
+.data-table-sort-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.data-table-sort-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.data-table-resizer {
+  flex: none;
+  width: 6px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.data-table-resizer:hover,
+.data-table-resizer:focus-visible {
+  background: var(--brand-200);
+}
+
+.data-table-resizer:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.data-table-empty {
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+.data-table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.data-table-pagination button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.data-table-pagination button:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.data-table-pagination button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.data-table-pagination button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.user-form {
+  display: grid;
+  gap: 16px;
+}
+
+.form-field {
+  display: grid;
+  gap: 6px;
+}
+
+.form-field-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+
+.form-field-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.form-field-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--red);
+}
+
+.form-field input,
+.form-field select,
+.form-field textarea {
+  width: 100%;
+  min-height: 39px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-primary);
+  font: inherit;
+  transition: border-color 0.15s, outline-color 0.15s;
+}
+
+.form-field textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.form-field input::placeholder,
+.form-field textarea::placeholder {
+  color: var(--ink-muted);
+}
+
+.form-field input:hover,
+.form-field select:hover,
+.form-field textarea:hover {
+  border-color: var(--border-strong);
+}
+
+.form-field input:focus-visible,
+.form-field select:focus-visible,
+.form-field textarea:focus-visible {
+  border-color: var(--brand);
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.form-field input:disabled,
+.form-field select:disabled,
+.form-field textarea:disabled {
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+.form-field input[aria-invalid="true"],
+.form-field select[aria-invalid="true"],
+.form-field textarea[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.user-form .btn {
+  justify-self: start;
+}
+
+/* AXA-311: GlobalSearch grouped results, keyboard highlight, status rows. */
+.search-results [role='group'] + [role='group'] {
+  margin-top: 6px;
+}
+
+.search-group-label {
+  display: block;
+  padding: 8px 12px 4px;
+  color: var(--ink-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.search-results button.active,
+.search-results button:focus-visible {
+  background: var(--surface-2);
+  border-left: 2px solid var(--brand);
+  color: var(--ink-primary);
+}
+
+.search-results button.active b {
+  color: var(--brand);
+}
+
+.search-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.search-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+.search-status-error {
+  background: var(--surface);
+  color: var(--red);
+}
+
+.search-status-error::before {
+  background: var(--red);
+}
+
+html.dark .search-status {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+}
+
+html.dark .search-status-error {
+  color: var(--red);
+}
+
+/* AXA-312: accessible offline connectivity banner. */
+.offline-banner {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--red-bg);
+  color: var(--ink-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.offline-banner__status {
+  min-width: 0;
+  color: var(--ink-primary);
+}
+
+.offline-banner__retry {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--red);
+  background: var(--surface);
+  color: var(--ink-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.offline-banner__retry:hover {
+  background: var(--surface-2);
+}
+
+.offline-banner__retry:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+html.dark .offline-banner,
+html.dark .offline-banner__retry {
+  border-color: var(--border);
+  background: var(--red-bg);
+  color: var(--ink-primary);
+}
+
+html.dark .offline-banner__status {
+  color: var(--ink-primary);
 }

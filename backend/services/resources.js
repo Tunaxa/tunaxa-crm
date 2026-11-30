@@ -16,6 +16,7 @@ import {
   updatedEvent,
 } from "./workflows.js";
 import { broadcast } from "../routes/sse.js";
+import { messageScope, hasMessageScope } from "./messageScope.js";
 
 const SERVER_MANAGED_FIELDS = [
   "id",
@@ -41,32 +42,34 @@ export async function updateRecord(req, res, next) {
   if (PG_RESOURCES.has(resource)) {
     try {
       const repo = repoFor(resource);
+      const stored = await repo.findById(id);
+      if (!stored) return res.status(404).json({ error: "Record not found" });
+      const previous = pgToLegacy(stored, resource);
       const pgData = legacyToPg(data, resource);
+      if (pgData.custom_fields) {
+        pgData.custom_fields = { ...stored.custom_fields, ...pgData.custom_fields };
+      }
       coerceBuiltIns(resource, pgData);
-      const previousRow = await repo.findById(id);
-      if (!previousRow)
-        return res.status(404).json({ error: "Record not found" });
-      const previous = pgToLegacy(previousRow, resource);
+      // #321 added the `stored` read above but left this older second read in
+      // place, redeclaring `previous` in the same block. `stored` already holds
+      // the pre-update row, which is both the revision baseline and what an
+      // empty delta must return.
       const row =
         Object.keys(pgData).length > 0
           ? await repo.update(id, pgData)
-          : previousRow;
+          : stored;
       if (!row) return res.status(404).json({ error: "Record not found" });
 
       const item = pgToLegacy(row, resource);
-      // Revisions and the field-level audit trail live in the JSON store even
-      // for PG-backed records, so /api/revisions and /api/audit see them.
-      const revisionId = await mutateDb((db) => {
-        const revId = recordRevision(db, resource, previous, item, req.user);
-        db.audit.unshift(
-          auditEntry({
-            action: `Updated ${resource.slice(0, -1)}`,
-            actor: req.user.name,
-            req,
-            resourceId: id,
-          }),
-        );
-        return revId;
+      let revisionId = null;
+      await mutateDb((db) => {
+        revisionId = recordRevision(db, resource, previous, item, req.user);
+        db.audit.unshift(auditEntry({
+          action: `Updated ${resource.slice(0, -1)}`,
+          actor: req.user.name,
+          req,
+          resourceId: id,
+        }));
       });
       const event = updatedEvent(resource);
       if (event) triggerWorkflows(resource, event, item);
@@ -81,7 +84,7 @@ export async function updateRecord(req, res, next) {
   let previous = null;
   let revisionId = null;
   const item = await mutateDb((db) => {
-    const index = db[resource].findIndex((record) => record.id === id);
+    const index = db[resource].findIndex((record) => record.id === id && (resource !== "messages" || hasMessageScope(record, req)));
     if (index < 0) return null;
 
     previous = { ...db[resource][index] };
@@ -111,7 +114,11 @@ export async function updateRecord(req, res, next) {
 
   const event = eventFor(resource, previous, item) || updatedEvent(resource);
   if (event) triggerWorkflows(resource, event, item);
-  broadcast("record.updated", { resource, item, revisionId }, req.user.workspaceId || "default");
+  broadcast(
+    "record.updated",
+    { resource, item, revisionId },
+    resource === "messages" ? messageScope(req) : req.user.workspaceId || "default",
+  );
   await cacheFlush(resource);
   return res.json(revisionId ? { ...item, revisionId } : item);
 }

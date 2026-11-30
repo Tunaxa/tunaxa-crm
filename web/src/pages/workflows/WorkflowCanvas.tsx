@@ -1,20 +1,33 @@
-import { useCallback, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useState, type DragEvent } from "react";
+import type { WorkflowGraph } from "./workflowGraph";
+import { useApp } from "../../context/AppContext";
+import { canManageRecords } from "../../components/records/rbac";
+import { ActionConfigPanel } from "./ActionConfigPanel";
+import { templateConfiguration, type EmailTemplate } from "./emailTemplates";
 import {
   Background,
   Controls,
+  MiniMap,
   ReactFlow,
+  addEdge,
+  applyNodeChanges,
+  applyEdgeChanges,
   type Edge,
   type Node,
   type ReactFlowInstance,
 } from "@xyflow/react";
 
 import "@xyflow/react/dist/style.css";
+import "./emailTemplatePreview.css";
 
 import TriggerNode from "./nodes/TriggerNode";
 import ConditionNode from "./nodes/ConditionNode";
 import ActionNode from "./nodes/ActionNode";
 
 type WorkflowCanvasProps = {
+  initialGraph?: WorkflowGraph;
+  onGraphChange?: (graph: WorkflowGraph) => void;
+  readOnly?: boolean;
   workflow: {
     event?: string;
     filter?: {
@@ -47,16 +60,37 @@ const paletteItems = [
     label: "Action",
     section: "Actions",
   },
+  {
+    type: "emailAction",
+    label: "Add Send Email",
+    section: "Actions",
+  },
 ];
+
+export function canConfigureTemplates(
+  role: unknown,
+  readOnly: boolean,
+): boolean {
+  return !readOnly && canManageRecords(role);
+}
 
 export default function WorkflowCanvas({
   workflow,
+  readOnly = false,
+  initialGraph,
+  onGraphChange,
 }: WorkflowCanvasProps) {
+  const { user } = useApp();
+  const canConfigure = canConfigureTemplates(user?.role, readOnly);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reactFlowInstance, setReactFlowInstance] =
     useState<ReactFlowInstance | null>(null);
 
   const [nodes, setNodes] = useState<Node[]>(() => {
+    if (initialGraph) return initialGraph.nodes;
     const initialNodes: Node[] = [];
+
+    if (!workflow.event && !workflow.filter?.field && !workflow.actions?.length) return initialNodes;
 
     initialNodes.push({
       id: "trigger",
@@ -105,7 +139,8 @@ export default function WorkflowCanvas({
     return initialNodes;
   });
 
-  const [edges] = useState<Edge[]>(() => {
+  const [edges, setEdges] = useState<Edge[]>(() => {
+    if (initialGraph) return initialGraph.edges;
     const initialEdges: Edge[] = [];
 
     let previousId = "trigger";
@@ -135,10 +170,13 @@ export default function WorkflowCanvas({
     return initialEdges;
   });
 
+  useEffect(() => { onGraphChange?.({ nodes, edges }); }, [nodes, edges, onGraphChange]);
+
   const onDragStart = (
-    event: DragEvent<HTMLDivElement>,
+    event: DragEvent<HTMLElement>,
     nodeType: string,
   ) => {
+    if (!canConfigure) return;
     event.dataTransfer.setData(
       "application/reactflow",
       nodeType,
@@ -159,7 +197,7 @@ export default function WorkflowCanvas({
     (event: DragEvent<HTMLDivElement>) => {
       event.preventDefault();
 
-      if (!reactFlowInstance) {
+      if (!reactFlowInstance || !canConfigure) {
         return;
       }
 
@@ -167,7 +205,7 @@ export default function WorkflowCanvas({
         "application/reactflow",
       );
 
-      if (!type) {
+      if (!["trigger", "condition", "action", "emailAction"].includes(type)) {
         return;
       }
 
@@ -177,7 +215,7 @@ export default function WorkflowCanvas({
           y: event.clientY,
         });
 
-      const id = `${type}-${Date.now()}`;
+      const id = `${type}-${crypto.randomUUID()}`;
 
       let data: Record<string, unknown>;
 
@@ -190,6 +228,11 @@ export default function WorkflowCanvas({
           field: "field",
           value: "value",
         };
+      } else if (type === "emailAction") {
+        data = {
+          type: "send_email",
+          configuration: {},
+        };
       } else {
         data = {
           type: "Action",
@@ -199,7 +242,7 @@ export default function WorkflowCanvas({
 
       const newNode: Node = {
         id,
-        type,
+        type: type === "emailAction" ? "action" : type,
         position,
         data,
       };
@@ -209,8 +252,41 @@ export default function WorkflowCanvas({
         newNode,
       ]);
     },
-    [reactFlowInstance],
+    [reactFlowInstance, canConfigure],
   );
+
+  function addPaletteNode(type: string) {
+    if (!canConfigure) return;
+    const emailAction = type === "emailAction";
+    const data = type === "trigger" ? { event: "" }
+      : type === "condition" ? { field: "", value: "" }
+      : emailAction ? { type: "send_email", configuration: {} }
+      : { type: "Action", configuration: {} };
+    setNodes((current) => [...current, {
+      id: `${emailAction ? "action" : type}-${crypto.randomUUID()}`,
+      type: emailAction ? "action" : type,
+      position: { x: 80 + (current.length % 3) * 260, y: 80 + Math.floor(current.length / 3) * 160 }, data,
+    }]);
+  }
+
+  const selected = nodes.find((node) => node.id === selectedId);
+  const selectedConfiguration =
+    selected && selected.data.configuration && typeof selected.data.configuration === "object" && !Array.isArray(selected.data.configuration)
+      ? (selected.data.configuration as Record<string, unknown>)
+      : {};
+
+  function applyTemplate(template: EmailTemplate | null) {
+    if (!canConfigure || !selectedId) return;
+    setNodes((current) => current.map((node) => node.id === selectedId
+      ? {
+          ...node,
+          data: {
+            ...node.data,
+            configuration: templateConfiguration(selectedConfiguration, template),
+          },
+        }
+      : node));
+  }
 
   return (
     <div className="workflow-builder">
@@ -227,16 +303,16 @@ export default function WorkflowCanvas({
               (item) => item.section === "Triggers",
             )
             .map((item) => (
-              <div
+              <button type="button" disabled={!canConfigure} onClick={() => addPaletteNode(item.type)}
                 key={item.type}
                 className="workflow-palette-item trigger-palette-item"
-                draggable
+                draggable={canConfigure}
                 onDragStart={(event) =>
                   onDragStart(event, item.type)
                 }
               >
                 {item.label}
-              </div>
+              </button>
             ))}
         </section>
 
@@ -248,16 +324,16 @@ export default function WorkflowCanvas({
               (item) => item.section === "Conditions",
             )
             .map((item) => (
-              <div
+              <button type="button" disabled={!canConfigure} onClick={() => addPaletteNode(item.type)}
                 key={item.type}
                 className="workflow-palette-item condition-palette-item"
-                draggable
+                draggable={canConfigure}
                 onDragStart={(event) =>
                   onDragStart(event, item.type)
                 }
               >
                 {item.label}
-              </div>
+              </button>
             ))}
         </section>
 
@@ -269,16 +345,16 @@ export default function WorkflowCanvas({
               (item) => item.section === "Actions",
             )
             .map((item) => (
-              <div
+              <button type="button" disabled={!canConfigure} onClick={() => addPaletteNode(item.type)}
                 key={item.type}
                 className="workflow-palette-item action-palette-item"
-                draggable
+                draggable={canConfigure}
                 onDragStart={(event) =>
                   onDragStart(event, item.type)
                 }
               >
                 {item.label}
-              </div>
+              </button>
             ))}
         </section>
       </aside>
@@ -292,13 +368,34 @@ export default function WorkflowCanvas({
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
+          onNodesChange={readOnly ? undefined : (changes) => setNodes((current) => applyNodeChanges(changes, current))}
+          onEdgesChange={readOnly ? undefined : (changes) => setEdges((current) => applyEdgeChanges(changes, current))}
+          onConnect={readOnly ? undefined : (connection) => setEdges((current) => addEdge(connection, current))}
+          onNodeClick={(_, node) => {
+            if (canConfigure && node.type === "action") setSelectedId(node.id);
+          }}
+          onPaneClick={() => setSelectedId(null)}
+          nodesDraggable={!readOnly}
+          nodesConnectable={!readOnly}
+          deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
           onInit={setReactFlowInstance}
           fitView
         >
           <Background />
-          <Controls />
+          <Controls showInteractive={!readOnly} />
+          <MiniMap className="workflow-minimap" pannable zoomable style={{ background: "var(--surface)" }} nodeColor="var(--muted)" />
         </ReactFlow>
       </div>
+
+      {selected && selected.type === "action" && canConfigure && (
+        <ActionConfigPanel
+          actionType={String(selected.data.type || "Action")}
+          templateId={typeof selectedConfiguration.templateId === "string" ? selectedConfiguration.templateId : ""}
+          onSelect={applyTemplate}
+          onClose={() => setSelectedId(null)}
+          readOnly={!canConfigure}
+        />
+      )}
     </div>
   );
 }

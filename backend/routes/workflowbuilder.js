@@ -1,9 +1,10 @@
 import { readDb, mutateDb } from '../store.js';
 import { auth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/rbac.js';
-import { id, now } from '../helpers.js';
+import { id, now, paginateAndSort } from '../helpers.js';
 import { dryRunFlow, EVENT_META, ACTION_META, NODE_META } from '../services/workflows.js';
 import { broadcast } from './sse.js';
+import { findByWorkflowId } from '../db/repositories/workflow-runs.js';
 import { repoFor } from '../db/repositories/index.js';
 
 function clean(flow) {
@@ -59,7 +60,7 @@ async function createWorkflow(req, res, { requireGraph = false } = {}) {
     db.audit.unshift({ id: id('audit'), action: `Created workflow "${item.name}"`, actor: req.user.name, createdAt: now() });
     return item;
   });
-  broadcast('workflow.created', { id: saved.id });
+  broadcast('workflow.created', { id: saved.id }, req.user.workspaceId || 'default');
   res.status(201).json(saved);
 }
 
@@ -88,18 +89,33 @@ async function updateWorkflow(req, res) {
     return flow;
   });
   if (!saved) return res.status(404).json({ error: 'Workflow not found' });
-  broadcast('workflow.updated', { id: saved.id });
+  broadcast('workflow.updated', { id: saved.id }, req.user.workspaceId || 'default');
   res.json(saved);
 }
 
 export default function registerWorkflowBuilderRoutes(app) {
+  app.get('/api/workflows/:id/runs', auth, async (req, res, next) => {
+    try {
+      const db = await readDb();
+      const flow = (db.workflows || []).find(item => item.id === req.params.id);
+      if (!flow) return res.status(404).json({ error: 'Workflow not found' });
+      const page = Number(req.query.page ?? 1);
+      const limit = Number(req.query.limit ?? 50);
+      if (!Number.isInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1) {
+        return res.status(400).json({ error: 'page and limit must be positive integers' });
+      }
+      res.json(await findByWorkflowId(flow.id, { page, limit, workspaceId: req.user.workspaceId || 'default' }));
+    } catch (error) {
+      next(error);
+    }
+  });
   app.get('/api/workflows/meta', auth, async (req, res) => {
     res.json({ events: EVENT_META, actions: ACTION_META, nodes: NODE_META });
   });
 
   app.get('/api/workflows', auth, async (req, res) => {
     const db = await readDb();
-    res.json((db.workflows || []).map(clean));
+    res.json(paginateAndSort((db.workflows || []).map(clean), req.query));
   });
 
   app.post('/api/workflows', auth, requireRole('admin', 'member'), (req, res) => createWorkflow(req, res));

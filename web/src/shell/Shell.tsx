@@ -4,15 +4,21 @@ import { EcosystemMenu } from "../components/layout/EcosystemMenu";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import i18n from "../i18n";
-
+import { api, json } from "../lib/api";
 export function Shell({
   children,
   renderQuickCreate,
   renderGlobalSearch,
+  onOpenNotifications,
+  notificationOpen,
+  unreadCount,
 }: {
   children: ReactNode;
   renderQuickCreate: (onClose: () => void) => ReactNode;
   renderGlobalSearch: (onClose: () => void) => ReactNode;
+  onOpenNotifications: () => void;
+  notificationOpen: boolean;
+  unreadCount: number;
 }) {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(localStorage.getItem("tunaxa.sidebar") === "1");
@@ -23,7 +29,14 @@ export function Shell({
   const [theme, setTheme] = useState(document.documentElement.classList.contains("dark"));
   const [isEcosystemOpen, setIsEcosystemOpen] = useState(false);
 
-  useEffect(() => localStorage.setItem("tunaxa.sidebar", collapsed ? "1" : "0"), [collapsed]);
+  useEffect(() => {
+  localStorage.setItem("tunaxa.sidebar", collapsed ? "1" : "0");
+
+  api(
+    "/users/me/preferences",
+    json("PUT", { sidebarCollapsed: collapsed }),
+  ).catch(() => {});
+}, [collapsed]);
   useEffect(() => {
     setMobile(false);
     setProfile(false);
@@ -43,12 +56,17 @@ export function Shell({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  function toggleTheme() {
-    const next = !theme;
-    setTheme(next);
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("tunaxa.theme", next ? "dark" : "light");
-  }
+ function toggleTheme() {
+  const next = !theme;
+  setTheme(next);
+  document.documentElement.classList.toggle("dark", next);
+  localStorage.setItem("tunaxa.theme", next ? "dark" : "light");
+
+  api(
+    "/users/me/preferences",
+    json("PUT", { theme: next ? "dark" : "light" }),
+  ).catch(() => {});
+}
 
   function toggleLanguage() {
     const current = i18n.language || "en";
@@ -69,6 +87,9 @@ export function Shell({
           onOpenSearch={() => setSearchOpen(true)}
           onOpenQuickCreate={() => setQuickOpen(true)}
           onOpenEcosystem={() => setIsEcosystemOpen(true)}
+          onOpenNotifications={onOpenNotifications}
+          notificationOpen={notificationOpen}
+          unreadCount={unreadCount}
           profile={profile}
           onToggleProfile={() => setProfile((value) => !value)}
           theme={theme}

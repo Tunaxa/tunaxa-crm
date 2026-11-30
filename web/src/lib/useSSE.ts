@@ -6,12 +6,16 @@ export type SSEStatus = "connected" | "reconnecting" | "disconnected";
 export interface SSEEventMap {
   connected: { userId: string };
   "record.created": { resource: string; item: unknown };
+  "record.updated": { resource: string; item: unknown };
+  "record.deleted": { resource: string; id: string };
   "workflow.created": { id: string };
   "workflow.updated": { id: string };
   "workflow.deleted": { id: string };
   "workflow.graph_saved": { id: string };
-  "sequence.enrolled": { sequenceId: string; count: number };
+  "sequence.enrolled": { sequenceId: string; count?: number; enrolled?: number; skipped?: number };
+  "sequence.enrollment": { enrollmentId: string; status: string };
   "sequence.ran": { sequenceId: string } & Record<string, unknown>;
+  "integration.updated": { channel?: string; configured?: boolean };
   "form.submitted": { formId: string; permalink: string; recordId: string };
   "form.created": { id: string };
   "form.updated": { id: string };
@@ -28,12 +32,24 @@ export interface SSEEventMap {
   "webhook.received": { endpointId: string; deliveryId: string };
   "ticket.opened": unknown;
   "ticket.updated": unknown;
+  "pipeline.definition_created": unknown;
+  "pipeline.definition_updated": unknown;
+  "pipeline.definition_deleted": unknown;
+  "pipeline.deal_moved": unknown;
   "execution.processed": unknown;
+  "notification.created": { id: string; unreadCount: number };
+  "notification.updated": {
+    id?: string;
+    updated?: number;
+    unreadCount: number;
+  };
 }
 
 export type SSEHandlers = {
   [K in keyof SSEEventMap]?: (data: SSEEventMap[K]) => void;
 };
+
+export type ResourceChangedEvent = CustomEvent<{ resource?: string }>;
 
 const BASE_DELAY = 1000;
 const MAX_DELAY = 30000;

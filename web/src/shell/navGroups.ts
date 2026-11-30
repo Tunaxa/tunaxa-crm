@@ -47,6 +47,7 @@ export const navGroups: NavGroup[] = [
       { path: "/surveys", label: "nav.surveys", icon: "survey" },
       { path: "/survey-responses", label: "nav.surveyResponses", icon: "response" },
       { path: "/portal", label: "nav.portal", icon: "portal" },
+      { path: "/tickets", label: "nav.tickets", icon: "ticket" },
     ],
   },
   {
@@ -82,6 +83,7 @@ export const navGroups: NavGroup[] = [
       { path: "/reports", label: "nav.reports", icon: "reports" },
       { path: "/goals", label: "nav.goals", icon: "goal" },
       { path: "/duplicates", label: "nav.duplicates", icon: "duplicate" },
+      { path: "/audit", label: "nav.audit", icon: "shield" },
     ],
   },
   {
@@ -89,6 +91,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { path: "/team", label: "nav.team", icon: "team" },
       { path: "/fields", label: "nav.fields", icon: "fields" },
+      { path: "/integrations", label: "nav.integrations", icon: "webhook" },
       { path: "/settings", label: "nav.settings", icon: "settings" },
     ],
   },

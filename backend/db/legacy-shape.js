@@ -35,7 +35,6 @@ export const PG_RESOURCES = new Set([
   "surveys",
   "surveyResponses",
   "survey_responses",
-  "goals",
 ]);
 
 /**
@@ -59,6 +58,18 @@ export const PG_RESOURCES = new Set([
 // table (and the other way round) after a migration. That drift is otherwise
 // invisible until a request happens to touch the offending column.
 export const RESOURCE_MAPPINGS = {
+  contacts: {
+    columns: ["workspace_id", "company_id", "first_name", "last_name", "email", "phone", "title", "owner_id", "custom_fields", "created_at", "updated_at"],
+    toPg: { companyId: "company_id", ownerId: "owner_id" },
+    toLegacy: { company_id: "companyId", owner_id: "ownerId", created_at: "createdAt", updated_at: "updatedAt" },
+    hidden: ["custom_fields"],
+  },
+  leads: {
+    columns: ["workspace_id", "first_name", "last_name", "email", "phone", "company_name", "status", "source", "value", "owner_id", "custom_fields", "created_at", "updated_at"],
+    toPg: { company: "company_name", ownerId: "owner_id" },
+    toLegacy: { company_name: "company", owner_id: "ownerId", created_at: "createdAt", updated_at: "updatedAt" },
+    hidden: ["custom_fields"],
+  },
   companies: {
     columns: [
       "workspace_id",
@@ -579,8 +590,13 @@ export const RESOURCE_MAPPINGS = {
       "contact_email",
       "comments",
       "first_response_at",
+      "first_response_due_at",
       "resolved_at",
       "resolved_by",
+      "sla_due_at",
+      "sla_breached",
+      "closed_at",
+      "stage_history",
       "status",
       "custom_fields",
       "created_at",
@@ -592,8 +608,13 @@ export const RESOURCE_MAPPINGS = {
       status: "stage",
       contactEmail: "contact_email",
       firstResponseAt: "first_response_at",
+      firstResponseDueAt: "first_response_due_at",
       resolvedAt: "resolved_at",
       resolvedBy: "resolved_by",
+      slaDueAt: "sla_due_at",
+      slaBreached: "sla_breached",
+      closedAt: "closed_at",
+      stageHistory: "stage_history",
       createdAt: "created_at",
       updatedAt: "updated_at",
     },
@@ -601,8 +622,13 @@ export const RESOURCE_MAPPINGS = {
       stage: "stage",
       contact_email: "contactEmail",
       first_response_at: "firstResponseAt",
+      first_response_due_at: "firstResponseDueAt",
       resolved_at: "resolvedAt",
       resolved_by: "resolvedBy",
+      sla_due_at: "slaDueAt",
+      sla_breached: "slaBreached",
+      closed_at: "closedAt",
+      stage_history: "stageHistory",
       created_at: "createdAt",
       updated_at: "updatedAt",
     },
@@ -670,43 +696,6 @@ export const RESOURCE_MAPPINGS = {
     },
     hidden: ["workspace_id", "custom_fields"],
   },
-  goals: {
-    columns: [
-      "workspace_id",
-      "name",
-      "type",
-      "target",
-      "period",
-      "assigned_to",
-      "assigned_type",
-      "start_date",
-      "end_date",
-      "status",
-      "custom_fields",
-      "created_at",
-      "updated_at",
-    ],
-    toPg: {
-      metric: "type",
-      assignedTo: "assigned_to",
-      assignedType: "assigned_type",
-      startDate: "start_date",
-      endDate: "end_date",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-    },
-    toLegacy: {
-      assigned_to: "assignedTo",
-      assigned_type: "assignedType",
-      start_date: "startDate",
-      end_date: "endDate",
-      created_at: "createdAt",
-      updated_at: "updatedAt",
-    },
-    hidden: ["workspace_id", "custom_fields"],
-    titleColumn: "name",
-    titleFallbacks: ["name", "title"],
-  },
 };
 
 /**
@@ -765,12 +754,15 @@ const TEMPORAL_COLUMNS = new Set([
   "start_date",
   "end_date",
   "paid_at",
-  // Added with migration 007. routes/tickets.js seeded firstResponseAt and
+  // Added with migration 007/014. routes/tickets.js seeded firstResponseAt and
   // resolvedAt with empty strings, and a legacy client may send "" for
   // submitted_at too; without these the empty string reaches a timestamptz
   // column and the server rejects it with 22007 invalid datetime format.
   "first_response_at",
+  "first_response_due_at",
   "resolved_at",
+  "sla_due_at",
+  "closed_at",
   "submitted_at",
 ]);
 
@@ -796,8 +788,8 @@ function setOwn(object, key, value) {
  * `name` is reconstructed from first_name / last_name when available.
  *
  * `resource` is optional. The four core entities need the column knowledge in
- * RESOURCE_MAPPINGS; contacts and leads predate the mapping and rely on the
- * generic snake_case passthrough below.
+ * RESOURCE_MAPPINGS, including contacts and leads whose custom properties
+ * must survive a round trip through the existing custom_fields column.
  */
 export function pgToLegacy(row, resource) {
   if (!row) return null;
@@ -837,6 +829,10 @@ export function pgToLegacy(row, resource) {
     if (out[column] != null && out[legacyKey] === undefined) {
       out[legacyKey] = out[column];
     }
+  }
+
+  if (resource === "contacts" || resource === "leads") {
+    out.name = [row.first_name, row.last_name].filter(Boolean).join(" ");
   }
 
   return out;
@@ -885,11 +881,22 @@ function genericPgToLegacy(row) {
  * Splits `name` into first_name / last_name for contacts and leads; routes
  * known camelCase keys to their column and everything else into the
  * custom_fields bag for the four core entities.
+ *
+ * `options.partial` marks the body as a PATCH delta. It only changes the NOT
+ * NULL title fallback; everything else about the translation is the same, so a
+ * partial write reaches the repository as the same shape a full write does and
+ * the repository can treat the two identically.
  */
-export function legacyToPg(body, resource) {
+export function legacyToPg(body, resource, options = {}) {
+  if ((resource === "contacts" || resource === "leads") && "name" in (body || {})) {
+    const parts = String(body.name || "").trim().split(/\s+/);
+    body = { ...body, first_name: parts[0] || "", last_name: parts.slice(1).join(" ") };
+    delete body.name;
+  }
   const mapping = mappingFor(resource);
   if (!mapping) return genericLegacyToPg(body, resource);
 
+  const aliases = GENERIC_ALIASES[resource] || {};
   const out = {};
   const extra = {};
   for (const [key, value] of Object.entries(body || {})) {
@@ -902,7 +909,7 @@ export function legacyToPg(body, resource) {
       }
       continue;
     }
-    const column = mapping.toPg[key] || key;
+    const column = aliases[key] || mapping.toPg[key] || key;
     if (mapping.columnSet.has(column) && column !== "custom_fields") {
       if (column === "items") {
         // `lineItems` and `items` both land here; anything that is not already
@@ -926,9 +933,14 @@ export function legacyToPg(body, resource) {
   // a legacy body keyed only on a number or a vendor would otherwise fail the
   // insert with 23502. Fall back through the candidate fields, in order, taking
   // the first one that carries a value.
-  applyTitleFallback(mapping, out, body);
+  //
+  // Skipped for a partial write. On a delta the fallback is actively harmful:
+  // PATCHing `{ description }` on a campaign would read `description` off the
+  // titleFallbacks list and write it over the stored `name`. The column is
+  // already filled in, so there is nothing to fall back for.
+  if (!options.partial) applyTitleFallback(mapping, out, body);
 
-  // Left unset when empty so a partial PUT does not wipe the stored bag.
+  // Left unset when empty so a partial write does not wipe the stored bag.
   if (Object.keys(extra).length) out.custom_fields = extra;
   return out;
 }
@@ -1000,12 +1012,18 @@ const GENERIC_COLUMNS = {
   ]),
 };
 
+const GENERIC_ALIASES = {
+  contacts: { firstName: "first_name", lastName: "last_name" },
+  leads: { firstName: "first_name", lastName: "last_name" },
+};
+
 function genericLegacyToPg(body, resource) {
   const source = { ...(body || {}) };
   const name = source.name;
   delete source.name;
 
   const columns = GENERIC_COLUMNS[resource] || null;
+  const aliases = GENERIC_ALIASES[resource] || {};
   const out = {};
   const extra = {};
 
@@ -1018,11 +1036,12 @@ function genericLegacyToPg(body, resource) {
       }
       continue;
     }
-    if (columns && !columns.has(key)) {
+    const column = aliases[key] || key;
+    if (columns && !columns.has(column)) {
       extra[key] = value;
       continue;
     }
-    out[key] = value;
+    out[column] = value;
   }
 
   // Reconstruct first_name / last_name from the legacy `name` field, matching

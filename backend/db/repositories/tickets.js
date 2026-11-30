@@ -1,4 +1,5 @@
 import { query } from "../pg.js";
+import { buildUpdateStatement } from "./update-builder.js";
 import { toJsonb } from "./json.js";
 
 const SORT_COLUMNS = new Set([
@@ -8,7 +9,11 @@ const SORT_COLUMNS = new Set([
   "stage",
   "priority",
   "source",
+  "first_response_due_at",
+  "sla_due_at",
+  "sla_breached",
   "resolved_at",
+  "closed_at",
 ]);
 const UPDATE_FIELDS = [
   "subject",
@@ -20,11 +25,24 @@ const UPDATE_FIELDS = [
   "contact_email",
   "comments",
   "first_response_at",
+  "first_response_due_at",
   "resolved_at",
   "resolved_by",
+  "sla_due_at",
+  "sla_breached",
+  "closed_at",
+  "stage_history",
   "status",
   "custom_fields",
 ];
+const TIMESTAMP_FIELDS = new Set([
+  "first_response_at",
+  "first_response_due_at",
+  "resolved_at",
+  "sla_due_at",
+  "closed_at",
+]);
+const JSONB_FIELDS = new Set(["comments", "stage_history", "custom_fields"]);
 
 function validatePositiveInteger(value, name) {
   if (!Number.isInteger(value) || value <= 0) {
@@ -55,6 +73,10 @@ function getSearchTerm(q) {
   return value.trim() ? `%${value}%` : "";
 }
 
+function blankTimestamp(value) {
+  return value === "" ? null : value;
+}
+
 export async function findAll({
   page = 1,
   limit = 20,
@@ -63,17 +85,21 @@ export async function findAll({
   stage = "",
   priority = "",
   source = "",
+  workspaceId,
 } = {}) {
   const normalizedPage = validatePositiveInteger(page, "page");
-  const normalizedLimit = Math.min(
-    validatePositiveInteger(limit, "limit"),
-    100,
-  );
+  const normalizedLimit = Math.min(validatePositiveInteger(limit, "limit"), 100);
   const offset = (normalizedPage - 1) * normalizedLimit;
   const searchTerm = getSearchTerm(q);
   const { column, direction } = getSort(sortBy);
   const conditions = [];
   const params = [];
+  if (workspaceId !== undefined && workspaceId !== null) {
+    params.push(workspaceId);
+    conditions.push(
+      `(workspace_id = $${params.length} OR ($${params.length} = 'default' AND workspace_id IS NULL))`,
+    );
+  }
   if (searchTerm) {
     params.push(searchTerm);
     const p = `$${params.length}`;
@@ -118,8 +144,14 @@ export async function findAll({
   };
 }
 
-export async function findById(id) {
-  const result = await query("SELECT * FROM tickets WHERE id = $1", [id]);
+export async function findById(id, workspaceId) {
+  const scoped = workspaceId !== undefined && workspaceId !== null;
+  const result = await query(
+    scoped
+      ? "SELECT * FROM tickets WHERE id = $1 AND (workspace_id = $2 OR ($2 = 'default' AND workspace_id IS NULL))"
+      : "SELECT * FROM tickets WHERE id = $1",
+    scoped ? [id, workspaceId] : [id],
+  );
   return result.rows[0] || null;
 }
 
@@ -128,8 +160,10 @@ export async function create(data = {}) {
     `INSERT INTO tickets (
        workspace_id, subject, description, stage, priority, source, contact,
        contact_email, comments, first_response_at, resolved_at, resolved_by,
-       status, custom_fields
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       status, custom_fields, first_response_due_at, sla_due_at, sla_breached,
+       closed_at, stage_history
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+               $15, $16, $17, $18, $19)
      RETURNING *`,
     [
       data.workspace_id,
@@ -141,79 +175,67 @@ export async function create(data = {}) {
       data.contact,
       data.contact_email,
       toJsonb(data.comments, []),
-      // The legacy handler seeded these with empty strings, which a
-      // timestamptz column rejects. Normalize them to null so the column
-      // stays genuinely "not yet responded/resolved".
-      data.first_response_at === "" ? null : data.first_response_at,
-      data.resolved_at === "" ? null : data.resolved_at,
+      blankTimestamp(data.first_response_at),
+      blankTimestamp(data.resolved_at),
       data.resolved_by,
       data.status,
       toJsonb(data.custom_fields, {}),
+      blankTimestamp(data.first_response_due_at),
+      blankTimestamp(data.sla_due_at),
+      data.sla_breached === undefined ? false : data.sla_breached,
+      blankTimestamp(data.closed_at),
+      toJsonb(data.stage_history, []),
     ],
   );
   return result.rows[0] || null;
 }
 
-export async function update(id, data = {}) {
-  const fields = UPDATE_FIELDS.filter(
-    (field) =>
-      Object.prototype.hasOwnProperty.call(data, field) &&
-      data[field] !== undefined,
-  );
-  if (fields.length === 0) return null;
-
-  const JSONB_FIELDS = new Set(["comments", "custom_fields"]);
-  const values = fields.map((field) => {
-    if (JSONB_FIELDS.has(field)) return toJsonb(data[field], null);
-    // Same empty-string guard as create(): a client that sends "" means "no
-    // timestamp", not the year zero.
-    if (
-      (field === "first_response_at" || field === "resolved_at") &&
-      data[field] === ""
-    ) {
-      return null;
-    }
-    return data[field];
+export async function update(id, data = {}, workspaceId) {
+  const statement = buildUpdateStatement({
+    id,
+    table: "tickets",
+    allowedFields: UPDATE_FIELDS,
+    data,
+    workspaceId,
+    jsonbFields: Array.from(JSONB_FIELDS),
+    jsonbFallback: { custom_fields: "{}", comments: "[]", stage_history: "[]" },
+    serialize: (field, value) => {
+      if (TIMESTAMP_FIELDS.has(field)) return blankTimestamp(value);
+      return value;
+    },
   });
-  const assignments = fields.map(
-    (field, index) => `${field} = $${index + 1}`,
-  );
-  values.push(id);
+  if (!statement) return null;
+
+  const result = await query(statement.sql, statement.values);
+  return result.rows[0] || null;
+}
+
+export async function addComment(id, comment, workspaceId) {
+  const scoped = workspaceId !== undefined && workspaceId !== null;
   const result = await query(
-    `UPDATE tickets
-     SET ${assignments.join(", ")}
-     WHERE id = $${fields.length + 1}
-     RETURNING *`,
-    values,
+    scoped
+      ? `UPDATE tickets
+         SET comments = $3::jsonb || COALESCE(comments, '[]'::jsonb),
+             first_response_at = COALESCE(first_response_at, NOW())
+         WHERE id = $1 AND (workspace_id = $2 OR ($2 = 'default' AND workspace_id IS NULL))
+         RETURNING *`
+      : `UPDATE tickets
+         SET comments = $2::jsonb || COALESCE(comments, '[]'::jsonb),
+             first_response_at = COALESCE(first_response_at, NOW())
+         WHERE id = $1
+         RETURNING *`,
+    scoped ? [id, workspaceId, toJsonb([comment], "[]")] : [id, toJsonb([comment], "[]")],
   );
   return result.rows[0] || null;
 }
 
-/**
- * Append a comment, newest first, in a single statement.
- *
- * The legacy handler read the row, unshifted onto the JS array, and wrote the
- * whole thing back. Two concurrent comments would lose one of them, so the
- * concatenation happens server side. The new element goes on the LEFT of `||`
- * because jsonb array concatenation appends on the right, and the legacy
- * ordering is newest-first.
- */
-export async function addComment(id, comment) {
+async function remove(id, workspaceId) {
+  const scoped = workspaceId !== undefined && workspaceId !== null;
   const result = await query(
-    `UPDATE tickets
-     SET comments = $2::jsonb || COALESCE(comments, '[]'::jsonb),
-         first_response_at = COALESCE(first_response_at, NOW())
-     WHERE id = $1
-     RETURNING *`,
-    [id, toJsonb([comment], "[]")],
-  );
-  return result.rows[0] || null;
-}
-
-async function remove(id) {
-  const result = await query(
-    "DELETE FROM tickets WHERE id = $1 RETURNING id",
-    [id],
+    scoped
+      ? "DELETE FROM tickets WHERE id = $1 AND (workspace_id = $2 OR ($2 = 'default' AND workspace_id IS NULL)) RETURNING id"
+      : "DELETE FROM tickets WHERE id = $1 RETURNING id",
+    scoped ? [id, workspaceId] : [id],
   );
   return result.rowCount > 0;
 }

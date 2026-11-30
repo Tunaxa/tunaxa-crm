@@ -1,32 +1,32 @@
+import { OfflineBanner } from "./components/OfflineBanner";
+import { Shell } from "./shell/Shell";
+import { WorkflowPicker } from "./pages/workflows/WorkflowPicker";
 import { DuplicateResolution } from "./components/DuplicateResolution";
+import { ColumnPicker } from "./components/ColumnPicker";
+import {
+  filterRestrictedColumns,
+  useColumnPreferences,
+  useColumnSchema,
+  workspaceIdOf,
+} from "./components/columnPreferences";
 import { BulkActions, SelectPage, useBulkSelection } from "./components/BulkActions";
 import WorkflowCanvas from "./pages/workflows/WorkflowCanvas";
-import { DesignSystemPage } from "./pages/DesignSystemPage";
+
 import { useForm } from "react-hook-form";
 import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  lazy,
-  Suspense,
+  Fragment,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from "react";
 import {
   Navigate,
-  NavLink,
   Route,
   Routes,
   useLocation,
@@ -47,6 +47,7 @@ import {
   Modal,
   PageHeader,
   PhotoField,
+  SectionHeader,
   Toggle,
   money,
   CornerBrackets,
@@ -55,14 +56,23 @@ import {
   RevenueFlowCanvas,
 } from "./components/ui";
 import { AxacrmLogo } from "./components/common/AxacrmLogo";
-import { HomePage } from "./pages/HomePage";
-import { PricingPage } from "./pages/PricingPage";
+import { ActivitiesPage } from "./pages/activities/ActivitiesPage";
+import { CallsPage } from "./pages/communication/CallsPage";
+import { InboxPage } from "./modules/communications/inbox/InboxPage";
+import { RecordingsPage } from "./pages/communication/RecordingsPage";
+import { WebhooksPage as InboundWebhooksPage } from "./pages/communication/WebhooksPage";
+import { ContractsPage } from "./pages/revenue/ContractsPage";
+import { InvoicesPage } from "./pages/revenue/InvoicesPage";
+import { OrdersPage } from "./pages/revenue/OrdersPage";
+import { ProductsPage } from "./pages/revenue/ProductsPage";
+import { QuotesPage } from "./pages/revenue/QuotesPage";
 import { AppProvider, useApp } from "./context/AppContext";
-import { LayoutGrid, Sun, Moon } from "lucide-react";
-import { EcosystemMenu } from "./components/layout/EcosystemMenu";
 import { api, getToken, json, setToken } from "./lib/api";
-import { ErrorBoundary } from "./components/ErrorBoundary";
-import { CustomReportBuilder } from "./components/reports/CustomReportBuilder";
+import {
+  RouteBoundary,
+  RouteErrorBoundary,
+  lazyRoute,
+} from "./lib/lazyRoute";
 import {
   invitationIsExpired,
   normalizeInvitations,
@@ -76,136 +86,117 @@ import {
   type GoalMilestone,
 } from "./components/goals/GoalProgress";
 import { QuoteForm } from "./components/quotes/QuoteForm";
-import { GenerateInvoiceButton } from "./components/quotes/GenerateInvoiceButton";
 import { ContractDetails, contractSummaryValue } from "./components/contracts/ContractDetails";
+import { EmailComposerDrawer } from "./components/communications/EmailComposerDrawer";
+import { canSendEmail, mailbox } from "./components/communications/inboxModel";
 import { useResource } from "./lib/useResource";
 import { useSSE, type SSEHandlers } from "./lib/useSSE";
+import { ModuleGate } from "./modules/moduleVisibility";
+import { NotificationDrawer } from "./modules/notifications/NotificationCenter";
+import { useNotifications } from "./modules/notifications/useNotifications";
+import { canManageRecords } from "./components/records/rbac";
+import { ContactSequenceEnrollment } from "./modules/marketing/sequences/ContactSequenceEnrollment";
+import { ContactEmailAnalytics } from "./modules/sales/ContactEmailAnalytics";
 import i18n from "./i18n";
 
-// const LeadsPage = lazy(() =>
-//   import("./pages/sales/LeadsPage").then((module) => ({ default: module.LeadsPage })),
-// );
-// const ContactsPage = lazy(() =>
-//   import("./pages/sales/ContactsPage").then((module) => ({ default: module.ContactsPage })),
-// );
-const CompaniesPage = lazy(() =>
-  import("./pages/sales/CompaniesPage").then((module) => ({ default: module.CompaniesPage })),
+const ModuleLeadsPage = lazyRoute(() => import("./modules/sales/LeadsPage"), "LeadsPage");
+const ModuleContactsPage = lazyRoute(
+  () => import("./modules/sales/ContactsPage"),
+  "ContactsPage",
 );
-const PipelinePage = lazy(() =>
-  import("./pages/sales/PipelinePage").then((module) => ({ default: module.PipelinePage })),
+const ModuleCompaniesPage = lazyRoute(
+  () => import("./modules/sales/CompaniesPage"),
+  "CompaniesPage",
 );
+const ModulePipelinePage = lazyRoute(
+  () => import("./modules/sales/PipelinePage"),
+  "PipelinePage",
+);
+const ModuleCampaignsPage = lazyRoute(
+  () => import("./modules/marketing/CampaignsPage"),
+  "CampaignsPage",
+);
+const ModuleEmailListsPage = lazyRoute(
+  () => import("./modules/marketing/EmailListsPage"),
+  "EmailListsPage",
+);
+const ModuleMarketingEmailsPage = lazyRoute(
+  () => import("./modules/marketing/MarketingEmailsPage"),
+  "MarketingEmailsPage",
+);
+const ModuleFormsPage = lazyRoute(() => import("./modules/marketing/FormsPage"), "FormsPage");
+const ModuleTicketsPage = lazyRoute(
+  () => import("./modules/service/TicketsPage"),
+  "TicketsPage",
+);
+const ModuleSequencesPage = lazyRoute(
+  () => import("./modules/marketing/sequences/SequencesPage"),
+  "SequencesPage",
+);
+const IntegrationsPage = lazyRoute(
+  () => import("./modules/workspace/integrations/IntegrationsPage"),
+  "IntegrationsPage",
+);
+const DashboardPage = lazyRoute(
+  () => import("./pages/dashboard/DashboardPage"),
+  "DashboardPage",
+);
+const RevenueForecastChart = lazyRoute(
+  () => import("./components/reports/RevenueForecastChart"),
+  "RevenueForecastChart",
+);
+const DesignSystemPage = lazyRoute(
+  () => import("./pages/DesignSystemPage"),
+  "DesignSystemPage",
+);
+const WorkflowDetailPage = lazyRoute(
+  () => import("./pages/workflows/WorkflowDetailPage"),
+  "WorkflowDetailPage",
+);
+const CustomReportBuilder = lazyRoute(
+  () => import("./components/reports/CustomReportBuilder"),
+  "CustomReportBuilder",
+);
+const GenerateInvoiceButton = lazyRoute(
+  () => import("./components/quotes/GenerateInvoiceButton"),
+  "GenerateInvoiceButton",
+);
+const HomePage = lazyRoute(() => import("./pages/HomePage"), "HomePage");
+const PricingPage = lazyRoute(() => import("./pages/PricingPage"), "PricingPage");
+const OutgoingWebhooksPage = lazyRoute(
+  () => import("./pages/webhooks/WebhooksPage"),
+  "WebhooksPage",
+);
+
+const lazyRoutes = [
+  ModuleLeadsPage,
+  ModuleContactsPage,
+  ModuleCompaniesPage,
+  ModulePipelinePage,
+  ModuleCampaignsPage,
+  ModuleEmailListsPage,
+  ModuleMarketingEmailsPage,
+  ModuleFormsPage,
+  ModuleTicketsPage,
+  ModuleSequencesPage,
+  IntegrationsPage,
+  DashboardPage,
+  RevenueForecastChart,
+  DesignSystemPage,
+  WorkflowDetailPage,
+  CustomReportBuilder,
+  GenerateInvoiceButton,
+  HomePage,
+  PricingPage,
+  OutgoingWebhooksPage,
+];
+
+function retryLazyRoutes() {
+  lazyRoutes.forEach((route) => route.retry());
+}
 
 const logo = "/assets/tunaxa-logo.png";
 type Row = { id: string; [key: string]: any };
-type NavItem = { path: string; label: string; icon: string };
-type NavGroup = { label: string; items: NavItem[] };
-
-const navGroups: NavGroup[] = [
-  {
-    label: "nav.overview",
-    items: [{ path: "/dashboard", label: "nav.dashboard", icon: "dashboard" }],
-  },
-  {
-    label: "nav.sales",
-    items: [
-      { path: "/leads", label: "nav.leads", icon: "lead" },
-      { path: "/contacts", label: "nav.contacts", icon: "contacts" },
-      { path: "/companies", label: "nav.companies", icon: "companies" },
-      { path: "/pipeline", label: "nav.pipeline", icon: "pipeline" },
-    ],
-  },
-  {
-    label: "nav.marketing",
-    items: [
-      { path: "/campaigns", label: "nav.campaigns", icon: "campaign" },
-      { path: "/marketing-emails", label: "nav.marketingEmails", icon: "mail" },
-      { path: "/events", label: "nav.events", icon: "event" },
-      { path: "/email-lists", label: "nav.emailLists", icon: "inbox" },
-      { path: "/landing-pages", label: "nav.landingPages", icon: "landing" },
-      { path: "/forms", label: "nav.forms", icon: "form" },
-    ],
-  },
-  {
-    label: "nav.revenue",
-    items: [
-      { path: "/quotes", label: "nav.quotes", icon: "quote" },
-      { path: "/contracts", label: "nav.contracts", icon: "contract" },
-      { path: "/products", label: "nav.products", icon: "cart" },
-      { path: "/orders", label: "nav.orders", icon: "send" },
-    ],
-  },
-  {
-    label: "nav.financial",
-    items: [
-      { path: "/finance", label: "nav.finance", icon: "money" },
-      { path: "/invoices", label: "nav.invoices", icon: "invoice" },
-      { path: "/expenses", label: "nav.expenses", icon: "reports" },
-      { path: "/forecast", label: "nav.forecast", icon: "trend" },
-    ],
-  },
-  {
-    label: "nav.service",
-    items: [
-      { path: "/surveys", label: "nav.surveys", icon: "survey" },
-      {
-        path: "/survey-responses",
-        label: "nav.surveyResponses",
-        icon: "response",
-      },
-      { path: "/portal", label: "nav.portal", icon: "portal" },
-    ],
-  },
-  {
-    label: "nav.hr",
-    items: [
-      { path: "/employees", label: "nav.employees", icon: "employee" },
-      { path: "/leave", label: "nav.leave", icon: "leave" },
-      { path: "/attendance", label: "nav.attendance", icon: "clockIn" },
-    ],
-  },
-  {
-    label: "nav.work",
-    items: [
-      { path: "/activities", label: "nav.activities", icon: "activity" },
-      { path: "/tasks", label: "nav.tasks", icon: "tasks" },
-      { path: "/calendar", label: "nav.calendar", icon: "calendar" },
-      { path: "/calls", label: "nav.calls", icon: "phone" },
-      { path: "/recordings", label: "nav.recordings", icon: "recording" },
-      { path: "/inbox", label: "nav.inbox", icon: "inbox" },
-    ],
-  },
-  {
-    label: "nav.automation",
-    items: [
-      { path: "/workflows", label: "nav.workflows", icon: "workflow" },
-      { path: "/webhooks", label: "nav.webhooks", icon: "webhook" },
-      { path: "/sequences", label: "nav.sequences", icon: "sequence" },
-    ],
-  },
-  {
-    label: "nav.analytics",
-    items: [
-      { path: "/reports", label: "nav.reports", icon: "reports" },
-      { path: "/goals", label: "nav.goals", icon: "goal" },
-      { path: "/duplicates", label: "nav.duplicates", icon: "duplicate" },
-      { path: "/audit", label: "nav.audit", icon: "shield" },
-    ],
-  },
-  {
-    label: "nav.workspace",
-    items: [
-      { path: "/team", label: "nav.team", icon: "team" },
-      { path: "/fields", label: "nav.fields", icon: "fields" },
-      { path: "/settings", label: "nav.settings", icon: "settings" },
-    ],
-  },
-];
-
-const titles = Object.fromEntries(
-  navGroups.flatMap((group) =>
-    group.items.map((item) => [item.path, item.label]),
-  ),
-);
 const stages = [
   { id: "new", label: "New" },
   { id: "qualified", label: "Qualified" },
@@ -238,6 +229,17 @@ function savePageSize(pageSize: number) {
   localStorage.setItem("tunaxa.pageSize", String(pageSize));
   api("/users/me/preferences", json("PUT", { pageSize })).catch(() => {});
 }
+
+// Keep server requests in step with typing without firing one per keystroke.
+function useDebouncedValue<T>(value: T, delay = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
 function AuthScreen({
   onNavigateToHome,
   onNavigateToPricing,
@@ -501,72 +503,40 @@ function AuthScreen({
 }
 
 function AppRoutes() {
-  const { user, toast, logout } = useApp();
+  const { user } = useApp();
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(
-    localStorage.getItem("tunaxa.sidebar") === "1",
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [notificationOffset, setNotificationOffset] = useState(0);
+  const notifications = useNotifications(
+    unreadOnly,
+    notificationOffset,
+    Boolean(user),
   );
-  const [mobile, setMobile] = useState(false);
-  const [profile, setProfile] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [theme, setTheme] = useState(
-    document.documentElement.classList.contains("dark"),
-  );
-  const [isEcosystemOpen, setIsEcosystemOpen] = useState(false);
-
-  useEffect(() => {
-    localStorage.setItem("tunaxa.sidebar", collapsed ? "1" : "0");
-
-    api(
-      "/users/me/preferences",
-      json("PUT", { sidebarCollapsed: collapsed }),
-    ).catch(() => {});
-  }, [collapsed]);
-  useEffect(() => {
-    setMobile(false);
-    setProfile(false);
-  }, [location.pathname]);
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setSearchOpen(true);
-      }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        setQuickOpen(true);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
-
-  function toggleTheme() {
-    const next = !theme;
-    setTheme(next);
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("tunaxa.theme", next ? "dark" : "light");
-
-    api(
-      "/users/me/preferences",
-      json("PUT", { theme: next ? "dark" : "light" }),
-    ).catch(() => {});
-  }
-
-  function toggleLanguage() {
-    const current = i18n.language || "en";
-    const next = current === "fr" ? "en" : "fr";
-    i18n.changeLanguage(next);
-    localStorage.setItem("tunaxa.language", next);
-  }
 
   const refreshAll = () =>
     window.dispatchEvent(new CustomEvent("tunaxa:resource-changed"));
+  const refreshNotifications = () =>
+    window.dispatchEvent(
+      new CustomEvent("tunaxa:resource-changed", {
+        detail: { resource: "notifications" },
+      }),
+    );
   const sseHandlers: SSEHandlers = {
     "record.created": (data) =>
+      window.dispatchEvent(
+        new CustomEvent("tunaxa:resource-changed", {
+          detail: { resource: data.resource },
+        }),
+      ),
+    "record.updated": (data) =>
+      window.dispatchEvent(
+        new CustomEvent("tunaxa:resource-changed", {
+          detail: { resource: data.resource },
+        }),
+      ),
+    "record.deleted": (data) =>
       window.dispatchEvent(
         new CustomEvent("tunaxa:resource-changed", {
           detail: { resource: data.resource },
@@ -577,7 +547,14 @@ function AppRoutes() {
     "workflow.deleted": refreshAll,
     "workflow.graph_saved": refreshAll,
     "sequence.enrolled": refreshAll,
+    "sequence.enrollment": refreshAll,
     "sequence.ran": refreshAll,
+    "integration.updated": () =>
+      window.dispatchEvent(
+        new CustomEvent("tunaxa:resource-changed", {
+          detail: { resource: "integrations" },
+        }),
+      ),
     "form.submitted": refreshAll,
     "form.created": refreshAll,
     "form.updated": refreshAll,
@@ -594,212 +571,40 @@ function AppRoutes() {
     "webhook.received": refreshAll,
     "ticket.opened": refreshAll,
     "ticket.updated": refreshAll,
+    "pipeline.definition_created": refreshAll,
+    "pipeline.definition_updated": refreshAll,
+    "pipeline.definition_deleted": refreshAll,
+    "pipeline.deal_moved": refreshAll,
     "execution.processed": refreshAll,
+    "notification.created": refreshNotifications,
+    "notification.updated": refreshNotifications,
   };
   useSSE(sseHandlers);
 
-  return (
-    <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
-      {/* Blueprint dot-grid overlay — fixed behind all content */}
-      <div className="blueprint-grid-global" aria-hidden="true" />
-      <div
-        className={`mobile-overlay ${mobile ? "show" : ""}`}
-        onClick={() => setMobile(false)}
-      />
-      <aside className={`sidebar ${mobile ? "mobile-open" : ""}`}>
-        <div className="sidebar-logo">
-          <button
-            className="brand"
-            onClick={() => navigate("/dashboard")}
-            title="Tunaxa AXA CRM"
-          >
-            {collapsed ? (
-              <div
-                className="w-7 h-7 bg-black text-white dark:bg-white dark:text-black flex items-center justify-center font-mono font-black shrink-0"
-                style={{
-                  clipPath:
-                    "polygon(3px 0%, 100% 0%, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0% 100%, 0% 3px)",
-                }}
-              >
-                <span className="text-xs">TX</span>
-              </div>
-            ) : (
-              <AxacrmLogo size="sm" showTunaxaPrefix={true} />
-            )}
-          </button>
-          <button
-            className="collapse-btn"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-expanded={!collapsed}
-            onClick={() => setCollapsed((value) => !value)}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            <Icon name="arrowLeft" />
-          </button>
-        </div>
-        <nav className="nav-scroll">
-          {navGroups.map((group) => (
-            <section className="nav-group" key={group.label}>
-              <div className="nav-label">{t(group.label)}</div>
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  data-tooltip={t(item.label)}
-                  className={({ isActive }) =>
-                    `nav-link ${isActive ? "active" : ""}`
-                  }
-                >
-                  <Icon name={item.icon} />
-                  <span>{t(item.label)}</span>
-                </NavLink>
-              ))}
-            </section>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="workspace-mini">
-            <div
-              className="w-7 h-7 bg-[#3b82f6] text-white flex items-center justify-center font-mono font-bold text-xs shrink-0"
-              style={{
-                clipPath:
-                  "polygon(3px 0%, 100% 0%, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0% 100%, 0% 3px)",
-              }}
-            >
-              <span>TX</span>
-            </div>
-            <div>
-              <b>Tunaxa CRM</b>
-              <small>Enterprise Workspace</small>
-            </div>
-          </div>
-        </div>
-      </aside>
-      <section className="workspace">
-        <header className="topbar topbar-glass">
-          <div className="topbar-left">
-            <button
-              className="icon-btn mobile-menu"
-              aria-label="Open navigation menu"
-              onClick={() => setMobile(true)}
-              title="Open Navigation"
-            >
-              <Icon name="menu" />
-            </button>
-            <div className="crumb relative px-3 py-1 border border-[#d1d1d1] dark:border-[#263140] bg-white dark:bg-[#121820]">
-              <CornerBrackets stroke="#3b82f6" size={5} />
-              <span>{t("nav.workspace")}</span>
-              <b>
-                {titles[location.pathname]
-                  ? t(titles[location.pathname])
-                  : "Tunaxa"}
-              </b>
-            </div>
-          </div>
-          <div className="topbar-right">
-            <button
-              className="search-button"
-              onClick={() => setSearchOpen(true)}
-            >
-              <Icon name="search" />
-              <span>Search everything…</span>
-              <kbd>Ctrl K</kbd>
-            </button>
-            <CutButton
-              variant="primary"
-              size="sm"
-              onClick={() => setQuickOpen(true)}
-            >
-              <div className="flex items-center gap-1.5 font-mono text-xs">
-                <Icon name="plus" />
-                <span>NEW</span>
-              </div>
-            </CutButton>
-            <button
-              className="icon-btn"
-              onClick={() => setIsEcosystemOpen(true)}
-              title="Tunaxa Ecosystem Apps"
-              aria-label="Tunaxa Ecosystem Apps"
-            >
-              <LayoutGrid className="w-4 h-4 text-[#3b82f6]" />
-            </button>
-            <button
-              className="icon-btn"
-              onClick={toggleTheme}
-              title={theme ? "Light Blueprint" : "Dark Cyber"}
-            >
-              {theme ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-            <button
-              className="icon-btn notification-btn"
-              aria-label="Notifications"
-              onClick={() => toast("No new notifications")}
-              title="Notifications"
-            >
-              <Icon name="bell" />
-            </button>
-            <div className="profile-wrap">
-              <button
-                className="profile-trigger"
-                onClick={() => setProfile((value) => !value)}
-              >
-                <Avatar name={user?.name || "TX"} />
-                <div>
-                  <b>{user?.name}</b>
-                  <small>{user?.role}</small>
-                </div>
-                <Icon name="chevronDown" />
-              </button>
-              {profile ? (
-                <div className="profile-menu">
-                  <div className="profile-menu-head">
-                    <Avatar name={user?.name || "TX"} size={38} />
-                    <div>
-                      <b>{user?.name}</b>
-                      <small>{user?.email}</small>
-                    </div>
-                  </div>
-                  <button onClick={() => navigate("/settings")}>
-                    <Icon name="settings" /> {t("nav.settings")}
-                  </button>
-                  <button onClick={toggleLanguage}>
-                    <Icon name="globe" />{" "}
-                    {(i18n.language || "en") === "fr" ? "English" : "Français"}
-                  </button>
-                  <button onClick={toggleTheme}>
-                    {theme ? (
-                      <Sun className="w-4 h-4" />
-                    ) : (
-                      <Moon className="w-4 h-4" />
-                    )}{" "}
-                    {theme ? "Light Blueprint" : "Dark Cyber"}
-                  </button>
-                  <hr />
-                  <button className="danger-link" onClick={logout}>
-                    <Icon name="logout" /> Sign out
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </header>
-        <main className="content">
-          <ErrorBoundary fallbackMessage="Something went wrong. Please reload.">
-            <Routes>
+return (
+  <>
+  <Shell
+    renderQuickCreate={(onClose) => <QuickCreate onClose={onClose} />}
+    renderGlobalSearch={(onClose) => <GlobalSearch onClose={onClose} />}
+    onOpenNotifications={() => setNotificationsOpen(true)}
+    notificationOpen={notificationsOpen}
+    unreadCount={notifications.page?.unreadCount ?? 0}
+  >
+      <OfflineBanner />
+      <RouteErrorBoundary onRetry={retryLazyRoutes}>
+        <ModuleGate>
+          <Routes>
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route
                 path="/dashboard"
                 element={
-                  <ErrorBoundary
+                  <RouteErrorBoundary
                     key={location.pathname}
+                    onRetry={retryLazyRoutes}
                     fallbackMessage="Dashboard failed to load."
                   >
                     <DashboardPage />
-                  </ErrorBoundary>
+                  </RouteErrorBoundary>
                 }
               />
               <Route
@@ -964,69 +769,138 @@ function AppRoutes() {
               <Route
                 path="/leads"
                 element={
-                  <PeoplePage
-                    resource="leads"
-                    title={t("nav.leads")}
-                    description="Capture and qualify new opportunities."
-                    icon="lead"
-                    fields={leadFields}
-                  />
+                  <RouteErrorBoundary
+                    key={location.pathname}
+                    onRetry={retryLazyRoutes}
+                    fallbackMessage="Leads failed to load."
+                  >
+                    <ModuleLeadsPage />
+                  </RouteErrorBoundary>
                 }
               />
               <Route
                 path="/contacts"
                 element={
-                  <ErrorBoundary
+                  <RouteErrorBoundary
                     key={location.pathname}
+                    onRetry={retryLazyRoutes}
                     fallbackMessage="Contacts failed to load."
                   >
-                    <PeoplePage
-                      resource="contacts"
-                      title={t("nav.contacts")}
-                      description="Customer and prospect contact records."
-                      icon="contacts"
-                      fields={contactFields}
-                    />
-                  </ErrorBoundary>
+                    <ModuleContactsPage />
+                  </RouteErrorBoundary>
                 }
               />
-              <Route path="/companies" element={<CompaniesPage />} />
+              <Route path="/companies" element={<ModuleCompaniesPage />} />
               <Route
                 path="/pipeline"
                 element={
-                  <ErrorBoundary
+                  <RouteErrorBoundary
                     key={location.pathname}
+                    onRetry={retryLazyRoutes}
                     fallbackMessage="Pipeline failed to load."
                   >
-                    <PipelinePage />
-                  </ErrorBoundary>
+                    <ModulePipelinePage />
+                  </RouteErrorBoundary>
                 }
               />
-              <Route path="/activities" element={<ActivitiesPage />} />
+              <Route
+                path="/tickets"
+                element={
+                  <RouteErrorBoundary
+                    key={location.pathname}
+                    onRetry={retryLazyRoutes}
+                    fallbackMessage="Tickets failed to load."
+                  >
+                    <ModuleTicketsPage />
+                  </RouteErrorBoundary>
+                }
+              />
+              <Route
+                path="/activities"
+                element={
+                  <ActivitiesPage SimpleCards={SimpleCards} RecordForm={RecordForm} />
+                }
+              />
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/calendar" element={<CalendarPage />} />
               <Route path="/workflows" element={<WorkflowsPage />} />
+              <Route
+                path="/workflows/:id"
+                element={
+                  <RouteBoundary onRetry={retryLazyRoutes} label="Loading workflow…">
+                    <WorkflowDetailPage key={location.pathname} />
+                  </RouteBoundary>
+                }
+              />
               <Route path="/calls" element={<CallsPage />} />
               <Route path="/recordings" element={<RecordingsPage />} />
-              <Route path="/inbox" element={<InboxPage />} />
-              <Route path="/sequences" element={<SequencesPage />} />
-              <Route path="/webhooks" element={<WebhooksPage />} />
-              <Route path="/campaigns" element={<CampaignsPage />} />
-              <Route path="/email-lists" element={<EmailListsPage />} />
+              <Route
+                path="/inbox"
+                element={
+                  <ModuleGate path="/inbox">
+                    <InboxPage />
+                  </ModuleGate>
+                }
+              />
+              <Route
+                path="/sequences"
+                element={
+                  <ModuleGate path="/sequences">
+                    <ModuleSequencesPage />
+                  </ModuleGate>
+                }
+              />
+              <Route
+                path="/webhooks"
+                element={
+                  <RouteBoundary
+                    onRetry={retryLazyRoutes}
+                    label="Loading webhooks…"
+                  >
+                    <OutgoingWebhooksPage
+                      inbound={<InboundWebhooksPage SimpleCards={SimpleCards} />}
+                    />
+                  </RouteBoundary>
+                }
+              />
+              <Route path="/campaigns" element={<ModuleCampaignsPage />} />
+              <Route path="/email-lists" element={<ModuleEmailListsPage />} />
               <Route path="/landing-pages" element={<LandingPagesPage />} />
-              <Route path="/forms" element={<FormsPage />} />
-              <Route path="/products" element={<ProductsPage />} />
-              <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/forms" element={<ModuleFormsPage />} />
+              <Route
+                path="/products"
+                element={
+                  <ProductsPage CrudTablePage={CrudTablePage} productFields={productFields} />
+                }
+              />
+              <Route
+                path="/orders"
+                element={
+                  <OrdersPage CrudTablePage={CrudTablePage} orderFields={orderFields} />
+                }
+              />
               <Route path="/finance" element={<FinancePage />} />
-              <Route path="/invoices" element={<InvoicesPage />} />
+              <Route
+                path="/invoices"
+                element={
+                  <InvoicesPage CrudTablePage={CrudTablePage} invoiceFields={invoiceFields} />
+                }
+              />
               <Route path="/expenses" element={<ExpensesPage />} />
-              <Route path="/forecast" element={<ForecastPage />} />
+              <Route
+                path="/forecast"
+                element={
+                  <RouteBoundary onRetry={retryLazyRoutes} label="Loading forecast…">
+                    <ForecastPage />
+                  </RouteBoundary>
+                }
+              />
               <Route path="/employees" element={<EmployeesPage />} />
               <Route path="/leave" element={<LeavePage />} />
               <Route path="/attendance" element={<AttendancePage />} />
               <Route
                 path="/marketing-emails"
-                element={<MarketingEmailsPage />}
+                element={<ModuleMarketingEmailsPage />}
               />
               <Route
                 path="/marketing-emails/:id"
@@ -1049,7 +923,12 @@ function AppRoutes() {
                   />
                 }
               />
-              <Route path="/quotes" element={<QuotesPage />} />
+              <Route
+                path="/quotes"
+                element={
+                  <QuotesPage CrudTablePage={CrudTablePage} quoteFields={quoteFields} QuoteForm={QuoteForm} />
+                }
+              />
               <Route
                 path="/quotes/:id"
                 element={
@@ -1060,7 +939,12 @@ function AppRoutes() {
                   />
                 }
               />
-              <Route path="/contracts" element={<ContractsPage />} />
+              <Route
+                path="/contracts"
+                element={
+                  <ContractsPage CrudTablePage={CrudTablePage} contractFields={contractFields} />
+                }
+              />
               <Route
                 path="/contracts/:id"
                 element={
@@ -1110,26 +994,52 @@ function AppRoutes() {
               />
               <Route path="/duplicates" element={<DuplicatesPage />} />
               <Route path="/portal" element={<PortalPage />} />
-              <Route path="/reports" element={<ReportsPage />} />
+              <Route
+                path="/reports"
+                element={
+                  <RouteBoundary onRetry={retryLazyRoutes} label="Loading reports…">
+                    <ReportsPage />
+                  </RouteBoundary>
+                }
+              />
               <Route path="/audit" element={<AuditPage />} />
               <Route path="/team" element={<TeamPage />} />
               <Route path="/fields" element={<FieldsPage />} />
+              <Route
+                path="/integrations"
+                element={
+                  <ModuleGate path="/integrations">
+                    <RouteErrorBoundary
+                      key={location.pathname}
+                      onRetry={retryLazyRoutes}
+                      fallbackMessage="Integrations failed to load."
+                    >
+                      <IntegrationsPage />
+                    </RouteErrorBoundary>
+                  </ModuleGate>
+                }
+              />
               <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/design-system" element={<DesignSystemPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
-            </Routes>
-          </ErrorBoundary>
-        </main>
-      </section>
-      {quickOpen ? <QuickCreate onClose={() => setQuickOpen(false)} /> : null}
-      {searchOpen ? (
-        <GlobalSearch onClose={() => setSearchOpen(false)} />
+          </Routes>
+        </ModuleGate>
+          </RouteErrorBoundary>
+        </Shell>
+      {notificationsOpen ? (
+        <NotificationDrawer
+          state={notifications}
+          unreadOnly={unreadOnly}
+          onUnreadOnlyChange={(value) => {
+            setUnreadOnly(value);
+            setNotificationOffset(0);
+          }}
+          offset={notificationOffset}
+          onOffsetChange={setNotificationOffset}
+          onClose={() => setNotificationsOpen(false)}
+          canManage={canManageRecords(user?.role)}
+        />
       ) : null}
-      <EcosystemMenu
-        isOpen={isEcosystemOpen}
-        onClose={() => setIsEcosystemOpen(false)}
-      />
-    </div>
+  </>
   );
 }
 function QuickCreate({ onClose }: { onClose: () => void }) {
@@ -1235,33 +1145,211 @@ function QuickCreate({ onClose }: { onClose: () => void }) {
   );
 }
 
-function GlobalSearch({ onClose }: { onClose: () => void }) {
+type SearchResult = {
+  id: string;
+  type: string;
+  route: string;
+  name: string;
+  detail?: string;
+};
+
+type SearchGroups = {
+  leads: SearchResult[];
+  contacts: SearchResult[];
+  companies: SearchResult[];
+  deals: SearchResult[];
+  tasks: SearchResult[];
+  recordings: SearchResult[];
+};
+
+const EMPTY_SEARCH_GROUPS: SearchGroups = {
+  leads: [],
+  contacts: [],
+  companies: [],
+  deals: [],
+  tasks: [],
+  recordings: [],
+};
+
+const SEARCH_GROUPS: { key: keyof SearchGroups; label: string }[] = [
+  { key: "leads", label: "Leads" },
+  { key: "contacts", label: "Contacts" },
+  { key: "companies", label: "Companies" },
+  { key: "deals", label: "Deals" },
+  { key: "tasks", label: "Tasks" },
+  { key: "recordings", label: "Recordings" },
+];
+
+type SearchOption = SearchResult & {
+  index: number;
+  optionId: string;
+  groupLabel: string;
+};
+
+type SearchOptionGroup = {
+  key: keyof SearchGroups;
+  label: string;
+  items: SearchOption[];
+};
+
+export function GlobalSearch({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
+  const baseId = useId();
+  const listboxId = baseId + "-listbox";
+  const statusId = baseId + "-status";
+  const inputRef = useRef<HTMLInputElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const requestIdRef = useRef(0);
+
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<Row[]>([]);
+  const [results, setResults] = useState<SearchGroups>(EMPTY_SEARCH_GROUPS);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
   useEffect(() => {
-    const timer = window.setTimeout(
-      () =>
-        q.trim()
-          ? api<Row[]>(`/search?q=${encodeURIComponent(q)}`).then(setResults)
-          : setResults([]),
-      180,
-    );
+    restoreFocusRef.current =
+      typeof document === "undefined"
+        ? null
+        : (document.activeElement as HTMLElement | null);
+    return () => {
+      restoreFocusRef.current?.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    const term = q.trim();
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
+    if (!term) {
+      setResults(EMPTY_SEARCH_GROUPS);
+      setLoading(false);
+      setError(null);
+      setSelectedIndex(0);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    const timer = window.setTimeout(() => {
+      api<SearchGroups>(`/search?q=${encodeURIComponent(term)}`)
+        .then((data) => {
+          if (requestId !== requestIdRef.current) return;
+          setResults({
+            leads: Array.isArray(data?.leads) ? data.leads : [],
+            contacts: Array.isArray(data?.contacts) ? data.contacts : [],
+            companies: Array.isArray(data?.companies) ? data.companies : [],
+            deals: Array.isArray(data?.deals) ? data.deals : [],
+            tasks: Array.isArray(data?.tasks) ? data.tasks : [],
+            recordings: Array.isArray(data?.recordings) ? data.recordings : [],
+          });
+          setSelectedIndex(0);
+        })
+        .catch((reason: unknown) => {
+          if (requestId !== requestIdRef.current) return;
+          setResults(EMPTY_SEARCH_GROUPS);
+          setError(
+            reason instanceof Error ? reason.message : "Search is unavailable",
+          );
+        })
+        .finally(() => {
+          if (requestId === requestIdRef.current) setLoading(false);
+        });
+    }, 180);
+
     return () => window.clearTimeout(timer);
   }, [q]);
+
+  const groups = useMemo<SearchOptionGroup[]>(() => {
+    let index = 0;
+    return SEARCH_GROUPS.map(({ key, label }) => ({
+      key,
+      label,
+      items: results[key].map((item) => {
+        const option: SearchOption = {
+          ...item,
+          index,
+          optionId: baseId + "-option-" + index,
+          groupLabel: label,
+        };
+        index += 1;
+        return option;
+      }),
+    }));
+  }, [results, baseId]);
+
+  const options = useMemo<SearchOption[]>(
+    () => groups.flatMap((group) => group.items),
+    [groups],
+  );
+
+  const openResult = (item: SearchResult) => {
+    if (!item.route) return;
+    navigate(item.route);
+    onClose();
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+
+    const target = event.target as { type?: string } | null;
+    if (target?.type === "button" || options.length === 0) return;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setSelectedIndex((current) => (current + 1) % options.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setSelectedIndex(
+        (current) => (current - 1 + options.length) % options.length,
+      );
+    } else if (event.key === "Enter") {
+      const selected = options[selectedIndex];
+      if (selected) {
+        event.preventDefault();
+        openResult(selected);
+      }
+    }
+  };
+
+  const activeOption =
+    options.length > 0 ? (options[selectedIndex]?.optionId ?? null) : null;
+  const hasQuery = Boolean(q.trim());
+
   return (
     <div className="search-overlay" onMouseDown={onClose}>
-      <div className="global-search" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        className="global-search"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Global search"
+        onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={handleKeyDown}
+      >
         <div className="global-search-input">
           <Icon name="search" />
           <input
+            ref={inputRef}
             autoFocus
+            role="combobox"
             aria-label="Search workspace"
+            aria-autocomplete="list"
+            aria-controls={listboxId}
+            aria-expanded={options.length > 0}
+            aria-activedescendant={activeOption ?? undefined}
+            aria-describedby={loading || error ? statusId : undefined}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(event) => setQ(event.target.value)}
             placeholder="Search leads, contacts, deals, tasks..."
           />
           <button
+            type="button"
             className="icon-btn tiny"
             aria-label="Close search"
             onClick={onClose}
@@ -1269,49 +1357,78 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
             <Icon name="close" />
           </button>
         </div>
-        <div className="search-results">
-          {!q ? (
+
+        {loading || error ? (
+          <div
+            id={statusId}
+            className={
+              error ? "search-status search-status-error" : "search-status"
+            }
+            role={error ? "alert" : "status"}
+            aria-live={error ? "assertive" : "polite"}
+          >
+            {error ? "Search failed: " + error : "Searching…"}
+          </div>
+        ) : null}
+
+        <div
+          id={listboxId}
+          className="search-results"
+          role="listbox"
+          aria-label="Search results"
+        >
+          {!hasQuery ? (
             <Empty
               icon="search"
               title="Search your workspace"
               text="Start typing to search stored CRM records."
             />
-          ) : results.length ? (
-            results.map((item) => (
-              <button
-                key={`${item.type}-${item.id}`}
-                onClick={() => {
-                  navigate(item.route);
-                  onClose();
-                }}
-              >
-                <span>
-                  <Icon
-                    name={
-                      item.type === "Deal"
-                        ? "pipeline"
-                        : item.type === "Company"
-                          ? "companies"
-                          : item.type === "Contact"
-                            ? "contacts"
-                            : item.type === "Task"
-                              ? "tasks"
-                              : item.type === "Recording"
-                                ? "recording"
-                                : "lead"
-                    }
-                  />
-                </span>
-                <div>
-                  <b>{item.name}</b>
-                  <small>
-                    {item.type}
-                    {item.detail ? ` · ${item.detail}` : ""}
-                  </small>
+          ) : options.length > 0 ? (
+            groups.map((group) =>
+              group.items.length > 0 ? (
+                <div key={group.key} role="group" aria-label={group.label}>
+                  <small className="search-group-label">{group.label}</small>
+                  {group.items.map((item) => (
+                    <button
+                      type="button"
+                      key={item.type + "-" + item.id}
+                      id={item.optionId}
+                      role="option"
+                      aria-selected={item.index === selectedIndex}
+                      className={item.index === selectedIndex ? "active" : undefined}
+                      onMouseEnter={() => setSelectedIndex(item.index)}
+                      onClick={() => openResult(item)}
+                    >
+                      <span>
+                        <Icon
+                          name={
+                            item.type === "Deal"
+                              ? "pipeline"
+                              : item.type === "Company"
+                                ? "companies"
+                                : item.type === "Contact"
+                                  ? "contacts"
+                                  : item.type === "Task"
+                                    ? "tasks"
+                                    : item.type === "Recording"
+                                      ? "recording"
+                                      : "lead"
+                          }
+                        />
+                      </span>
+                      <div>
+                        <b>{item.name}</b>
+                        <small>
+                          {item.type}
+                          {item.detail ? " · " + item.detail : ""}
+                        </small>
+                      </div>
+                      <Icon name="arrowRight" />
+                    </button>
+                  ))}
                 </div>
-                <Icon name="arrowRight" />
-              </button>
-            ))
+              ) : null,
+            )
           ) : (
             <Empty
               icon="search"
@@ -1319,147 +1436,7 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
               text="No results found for your search."
             />
           )}
-        </div>git
-      </div>
-    </div>
-  );
-}
-
-function DashboardPage() {
-  const navigate = useNavigate();
-  const [stats, setStats] = useState<any>(null);
-  useEffect(() => {
-    const load = () => api("/dashboard").then(setStats);
-    load();
-    window.addEventListener("tunaxa:resource-changed", load);
-    return () => window.removeEventListener("tunaxa:resource-changed", load);
-  }, []);
-  const cards = [
-    [
-      "Pipeline value",
-      money(stats?.pipeline || 0),
-      "Open deal value",
-      "money",
-      "blue",
-    ],
-    ["Won revenue", money(stats?.won || 0), "Closed won", "trend", "green"],
-    [
-      "Qualified leads",
-      String(stats?.qualified || 0),
-      "Ready for pipeline",
-      "lead",
-      "purple",
-    ],
-    [
-      "Connected calls",
-      String(stats?.connected || 0),
-      "Logged conversations",
-      "phone",
-      "amber",
-    ],
-  ];
-  const recent = stats?.recent || [];
-
-  return (
-    <div className="page">
-      <PageHeader
-        title="Dashboard"
-        description="A live view of your sales workspace."
-      >
-        <button className="btn primary" onClick={() => navigate("/pipeline")}>
-          <Icon name="pipeline" /> Open pipeline
-        </button>
-      </PageHeader>
-      <div className="stats-grid">
-        {cards.map((card) => (
-          <div className="stat-card hover-crm-card relative" key={card[0]}>
-            <CornerBrackets stroke="#3b82f6" size="sm" />
-            <div className={`stat-icon tone-${card[4]}`}>
-              <Icon name={card[3]} />
-            </div>
-            <div>
-              <small>{card[0]}</small>
-              <strong>{card[1]}</strong>
-              <span>{card[2]}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="dashboard-grid">
-        <section className="surface revenue-card">
-          <div className="section-head">
-            <div>
-              <h2>Workspace totals</h2>
-              <p>Everything saved in your Tunaxa workspace</p>
-            </div>
-            <button
-              className="btn secondary compact"
-              onClick={() => navigate("/reports")}
-            >
-              View reports
-            </button>
-          </div>
-          <div className="record-count-grid">
-            {[
-              ["Leads", stats?.leads, "lead", "/leads"],
-              ["Contacts", stats?.contacts, "contacts", "/contacts"],
-              ["Companies", stats?.companies, "companies", "/companies"],
-              ["Deals", stats?.deals, "pipeline", "/pipeline"],
-              ["Tasks", stats?.tasks, "tasks", "/tasks"],
-            ].map(([label, count, icon, path]) => (
-              <button
-                key={String(label)}
-                className="record-count"
-                onClick={() => navigate(String(path))}
-              >
-                <Icon name={String(icon)} />
-                <b>{count || 0}</b>
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className="surface activities-widget">
-          <div className="section-head">
-            <div>
-              <h2>Recent activity</h2>
-              <p>Latest work across the CRM</p>
-            </div>
-          </div>
-          {recent.length ? (
-            <div className="recent-list">
-              {recent.slice(0, 6).map((item: Row) => (
-                <button
-                  key={`${item.kind}-${item.id}`}
-                  onClick={() => navigate(item.route)}
-                >
-                  <span className="recent-icon">
-                    <Icon name={item.icon} />
-                  </span>
-                  <div>
-                    <b>{item.title}</b>
-                    <small>{item.meta}</small>
-                  </div>
-                  <time>{new Date(item.createdAt).toLocaleString()}</time>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <Empty
-              icon="activity"
-              title="No activity yet"
-              text="Your latest calls, tasks and activities will appear here automatically."
-              action={
-                <button
-                  className="btn primary compact"
-                  onClick={() => navigate("/leads")}
-                >
-                  Add a lead
-                </button>
-              }
-            />
-          )}
-        </section>
+        </div>
       </div>
     </div>
   );
@@ -1486,7 +1463,7 @@ export const leadFields: FieldSpec[] = [
     options: ["New", "Contacted", "Qualified", "Nurture", "Lost"],
   },
   { key: "owner", label: "Owner" },
-  
+
   { key: "value", label: "Estimated value", type: "number" },
 ];
 export const contactFields: FieldSpec[] = [
@@ -1834,16 +1811,49 @@ function CrudTablePage({
     onSave: (data: Record<string, any>) => Promise<void>;
   }) => ReactNode;
 }) {
-  const { items, loading, load, create, update, remove } =
-    useResource<Row>(resource);
-  const { toast } = useApp();
+  const { toast, user } = useApp();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
-const [pageSize, setPageSize] = useState(getPageSize());
-const [page, setPage] = useState(1);
-const [edit, setEdit] = useState<Row | null | undefined>(undefined);
+  const [pageSize, setPageSize] = useState(getPageSize());
+  const [page, setPage] = useState(1);
+  const [edit, setEdit] = useState<Row | null | undefined>(undefined);
+  const debouncedQuery = useDebouncedValue(query.trim());
+  const {
+    items,
+    loading,
+    error,
+    load,
+    create,
+    update,
+    remove,
+    total,
+    totalPages,
+  } = useResource<Row>(resource, {
+    page,
+    limit: pageSize,
+    q: debouncedQuery,
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   const cols = columns || fields;
+  const columnSchema = useColumnSchema(resource);
+  const pickerColumns = filterRestrictedColumns(
+    cols.map((column, index) => ({
+      key: column.key,
+      label: column.label,
+      required: index === 0,
+    })),
+    columnSchema,
+  );
+  const tableColumns = filterRestrictedColumns(cols, columnSchema);
+  const columnPreferences = useColumnPreferences(
+    resource,
+    pickerColumns,
+    user?.id || "anonymous",
+    workspaceIdOf(user),
+  );
+  const visibleCols = tableColumns.filter((column) =>
+    columnPreferences.visibleKeys.includes(column.key),
+  );
   const mCols = new Set(moneyColumn || cols.map((c) => c.key));
   const singular = title.slice(0, -1).toLowerCase();
   const nameOf = (row: Row) =>
@@ -1867,20 +1877,18 @@ const [edit, setEdit] = useState<Row | null | undefined>(undefined);
             value === "Terminated"
           ? "red"
           : "blue");
-const filteredRows = items.filter(
-  (row) =>
-    !query || JSON.stringify(row).toLowerCase().includes(query.toLowerCase()),
-);
+// Search and pagination now run on the server: `items` is the current page
+// and `total`/`totalPages` describe the whole filtered result set.
+const rows = items;
 
-const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
-
-const rows = filteredRows.slice(
-  (page - 1) * pageSize,
-  page * pageSize,
-);
 useEffect(() => {
   setPage(1);
-}, [query, pageSize, resource]);
+}, [debouncedQuery, pageSize, resource]);
+
+// A delete on the last page can shrink the result set below the current page.
+useEffect(() => {
+  if (page > totalPages) setPage(totalPages);
+}, [page, totalPages]);
 
 function changePageSize(value: number) {
   setPageSize(value);
@@ -1913,23 +1921,13 @@ function changePageSize(value: number) {
       if (inputRef.current) inputRef.current.value = "";
     }
   }
-  function exportCsv() {
-    if (!items.length) return toast("Nothing to export", "error");
-    const keys = fields.map((x) => x.key);
-    const csv = [
-      keys.join(","),
-      ...items.map((row) =>
-        keys
-          .map((key) => `"${String(row[key] || "").replace(/"/g, '""')}"`)
-          .join(","),
-      ),
-    ].join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${resource}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function exportCsv() {
+    try {
+      // Export the full dataset server-side, not just the visible page.
+      await downloadResourceCsv(resource);
+    } catch (error) {
+      toast((error as Error).message, "error");
+    }
   }
 
   function cell(row: Row, field: FieldSpec) {
@@ -1978,6 +1976,8 @@ function changePageSize(value: number) {
         </button>
       </PageHeader>
 
+      {error && <p role="alert">{error} <button type="button" onClick={() => load()}>Retry</button></p>}
+
       <section className="surface table-surface">
         <div className="table-toolbar">
           <div className="header-search">
@@ -1991,8 +1991,15 @@ function changePageSize(value: number) {
             />
           </div>
 
+          <ColumnPicker
+            columns={pickerColumns}
+            visibleKeys={columnPreferences.visibleKeys}
+            onChange={columnPreferences.change}
+            saveError={columnPreferences.saveError}
+          />
+
           <span className="table-count">
-            {filteredRows.length} total
+            {total} total
           </span>
 
           <select
@@ -2017,9 +2024,9 @@ function changePageSize(value: number) {
             <table>
               <thead>
                 <tr>
-                  <th>{cols[0]?.label || "Name"}</th>
+                  <th>{visibleCols[0]?.label || "Name"}</th>
 
-                  {cols.slice(1).map((c) => (
+                  {visibleCols.slice(1).map((c) => (
                     <th key={c.key}>{c.label}</th>
                   ))}
 
@@ -2034,7 +2041,7 @@ function changePageSize(value: number) {
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    {cols.map((c, i) =>
+                    {visibleCols.map((c, i) =>
                       i === 0 ? (
                         <td key={c.key}>
                           <button
@@ -2212,8 +2219,8 @@ function changePageSize(value: number) {
 function useSchema(object: string): FieldSpec[] {
   const [custom, setCustom] = useState<FieldSpec[]>([]);
   useEffect(() => {
-    api<{ fields: FieldSpec[] }>(`/schema/${object}`)
-      .then((schema) => setCustom(schema.fields))
+    api<{ customFields?: FieldSpec[] }>(`/schema/${object}`)
+      .then((schema) => setCustom(schema.customFields || []))
       .catch(() => {});
   }, [object]);
   return custom;
@@ -2249,14 +2256,29 @@ function PeoplePage({
   fields: FieldSpec[];
 }) {
   const [filters, setFilters] = useState<FilterGroup | null>(null);
-  const { items, loading, error, load, create, update, remove } =
-    useResource<Row>(resource, { filters, all: true });
   const { toast, user } = useApp();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [pageSize, setPageSize] = useState(getPageSize());
   const [page, setPage] = useState(1);
   const [edit, setEdit] = useState<Row | null | undefined>(undefined);
+  const debouncedQuery = useDebouncedValue(query.trim());
+  const {
+    items,
+    loading,
+    error,
+    load,
+    create,
+    update,
+    remove,
+    total,
+    totalPages,
+  } = useResource<Row>(resource, {
+    page,
+    limit: pageSize,
+    q: debouncedQuery,
+    filters,
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   const custom = useSchema(resource);
   const allFields = [
@@ -2265,33 +2287,49 @@ function PeoplePage({
   ];
 
   const cols = allFields;
+  const columnSchema = useColumnSchema(resource);
+  const pickerColumns = filterRestrictedColumns(
+    cols.map((column, index) => ({
+      key: column.key,
+      label: column.label,
+      required: index === 0,
+    })),
+    columnSchema,
+  );
+  const tableColumns = filterRestrictedColumns(cols, columnSchema);
+  const columnPreferences = useColumnPreferences(
+    resource,
+    pickerColumns,
+    user?.id || "anonymous",
+    workspaceIdOf(user),
+  );
+  const visibleCols = tableColumns.filter((column) =>
+    columnPreferences.visibleKeys.includes(column.key),
+  );
   const mCols = new Set(cols.map((field) => field.key));
   const singular = title.slice(0, -1).toLowerCase();
   const nameOf = (row: Row) => String(row.name || row.title || "Untitled");
   const synopsis = (row: Row) => row.company || row.role || "";
   const statusField = "status";
   const toneOf = (value?: string): BadgeTone => value === "Active" ? "green" : "blue";
-const filteredRows = items.filter(
-  (row) =>
-    !query ||
-    JSON.stringify(row).toLowerCase().includes(query.toLowerCase()),
-);
-
-const rows = filteredRows.slice(
-  (page - 1) * pageSize,
-  page * pageSize,
-);
+// Server-side search, filters and pagination: `items` is the current page.
+const rows = items;
 
 useEffect(() => {
   setPage(1);
-}, [query, pageSize, resource, filters]);
+}, [debouncedQuery, pageSize, resource, filters]);
+
+// Keep the page in range after a delete removes the last row on a page.
+useEffect(() => {
+  if (page > totalPages) setPage(totalPages);
+}, [page, totalPages]);
 
 function changePageSize(value: number) {
   setPageSize(value);
   setPage(1);
   savePageSize(value);
 }
-  const bulk = useBulkSelection(JSON.stringify([resource, query, filters]), rows.map((row) => row.id));
+  const bulk = useBulkSelection(JSON.stringify([resource, debouncedQuery, filters, page]), rows.map((row) => row.id));
   const canBulk = user?.role === "admin" || user?.role === "member";
   async function importCsv(file: File) {
     try {
@@ -2373,8 +2411,14 @@ function changePageSize(value: number) {
               placeholder={`Search ${title.toLowerCase()}`}
             />
           </div>
+<ColumnPicker
+  columns={pickerColumns}
+  visibleKeys={columnPreferences.visibleKeys}
+  onChange={columnPreferences.change}
+  saveError={columnPreferences.saveError}
+/>
 <span className="table-count">
-  {filteredRows.length} total
+  {total} total
 </span>
 
 <select
@@ -2395,8 +2439,8 @@ function changePageSize(value: number) {
             <thead>
               <tr>
                 {canBulk && <th><SelectPage ids={rows.map((row) => row.id)} selected={bulk.selected} onChange={bulk.setSelected} disabled={bulk.busy} /></th>}
-                <th>{cols[0]?.label || "Name"}</th>
-                {cols.slice(1).map((c) => (
+                <th>{visibleCols[0]?.label || "Name"}</th>
+                {visibleCols.slice(1).map((c) => (
                   <th key={c.key}>{c.label}</th>
                 ))}
                 <th />
@@ -2406,7 +2450,7 @@ function changePageSize(value: number) {
               {rows.map((row) => (
                 <tr key={row.id}>
                   {canBulk && <td><input className="bulk-select" type="checkbox" aria-label={`Select ${row.name || row.title || row.id}`} checked={bulk.selected.includes(row.id)} disabled={bulk.busy || (!bulk.selected.includes(row.id) && bulk.selected.length >= 100)} onChange={() => bulk.toggle(row.id)} /></td>}
-                  {cols.map((c, i) =>
+                  {visibleCols.map((c, i) =>
                     i === 0 ? (
                       <td key={c.key}>
                         <button
@@ -2482,6 +2526,25 @@ function changePageSize(value: number) {
             }
           />
         )}
+        {rows.length > 0 && (
+          <div className="table-pagination">
+            <button
+              className="btn secondary compact"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => current - 1)}
+            >
+              Previous
+            </button>
+            <span>Page {page} of {totalPages}</span>
+            <button
+              className="btn secondary compact"
+              disabled={page >= totalPages}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
       </section>
       {canBulk && <BulkActions resource={resource} ids={bulk.selected} statuses={allFields.find((field) => field.key === "status")?.options} busy={bulk.busy} setBusy={bulk.setBusy} onSelection={bulk.setSelected} onReload={load} />}
       {edit !== undefined ? (
@@ -2519,7 +2582,7 @@ const activityFilterTypes: Partial<Record<ActivityFilter, string>> = {
   System: "System",
 };
 
-function RecordDetailPage({
+export function RecordDetailPage({
   resource,
   fields,
   title,
@@ -2548,6 +2611,7 @@ function RecordDetailPage({
   const [revisions, setRevisions] = useState<Row[]>([]);
   const [noteText, setNoteText] = useState("");
   const [noteBusy, setNoteBusy] = useState(false);
+  const [composeEmail, setComposeEmail] = useState(false);
 
   const recordName = record?.name || record?.title || "Untitled";
   const showActivityFilters =
@@ -2569,6 +2633,7 @@ function RecordDetailPage({
     setRecord(null);
     setTab(resource === "contacts" ? "Activity" : "Overview");
     setNoteText("");
+    setComposeEmail(false);
     setActivityFilter("All");
     const controller = new AbortController();
     api<Row>(`/${resource}/${id}`, { signal: controller.signal })
@@ -2624,16 +2689,46 @@ function RecordDetailPage({
     if (!record?.email || tab !== "Emails") return;
     const controller = new AbortController();
     setEmailLoading(true); setEmailError(false);
-    api<Row[] | { data: Row[] }>("/messages", { signal: controller.signal })
+    api<Row[] | { data: Row[] }>("/messages?type=email&limit=100", { signal: controller.signal })
       .then((response) => {
         const items = Array.isArray(response) ? response : response.data;
         if (!Array.isArray(items)) throw new Error("Invalid message response");
-        if (!controller.signal.aborted) setMessages(items.filter((message) => message.to === record.email && (!message.channel || message.channel.toLowerCase() === "email")));
+        const recordEmail = mailbox(String(record.email || ""));
+        const recordName = String(record.name || record.title || "")
+          .trim()
+          .toLowerCase();
+        if (!controller.signal.aborted) setMessages(items.filter((message) => {
+          const isEmail = !message.channel || String(message.channel).toLowerCase() === "email";
+          const sameRecipient = recordEmail
+            ? mailbox(String(message.to || "")) === recordEmail
+            : false;
+          const sameContact = recordName
+            ? String(message.contact || "").trim().toLowerCase() === recordName
+            : false;
+          return isEmail && (sameRecipient || sameContact);
+        }));
       })
       .catch(() => { if (!controller.signal.aborted) setEmailError(true); })
       .finally(() => { if (!controller.signal.aborted) setEmailLoading(false); });
     return () => controller.abort();
   }, [record?.id, record?.email, tab, emailRetry]);
+
+  useEffect(() => {
+    if (!record) return;
+    const refresh = (event: Event) => {
+      const changed = (event as CustomEvent<{ resource?: string }>).detail
+        ?.resource;
+      if (!changed) return;
+      if (changed === "messages") setEmailRetry((value) => value + 1);
+      if (changed === "activities") setActivityRetry((value) => value + 1);
+      if (changed === "contacts" || changed === "leads") {
+        setActivityRetry((value) => value + 1);
+        setEmailRetry((value) => value + 1);
+      }
+    };
+    window.addEventListener("tunaxa:resource-changed", refresh);
+    return () => window.removeEventListener("tunaxa:resource-changed", refresh);
+  }, [record]);
 
   useEffect(() => {
     setRevisions([]);
@@ -2776,8 +2871,7 @@ function RecordDetailPage({
           />
          <div>
   <div className="lead-detail-name">
-    <h1>{recordName}</h1>
-
+    <SectionHeader as="h1" title={recordName} />
     {resource === "leads" &&
     typeof record.leadScore === "number" ? (
       <span title="AI Score — based on engagement signals">
@@ -2802,8 +2896,23 @@ function RecordDetailPage({
   </p>
 </div>
           <div className="detail-actions">
+            {resource === "contacts" ? (
+              <ContactSequenceEnrollment key={record.id} contact={record} />
+            ) : null}
             {resource === "quotes" ? (
               <GenerateInvoiceButton key={record.id} quote={record} />
+            ) : null}
+            {(resource === "contacts" || resource === "leads") &&
+            record.email &&
+            canSendEmail(user?.role) ? (
+              <button
+                type="button"
+                className="btn secondary compact"
+                aria-label={`Send email to ${recordName}`}
+                onClick={() => setComposeEmail(true)}
+              >
+                <Icon name="send" /> Send email
+              </button>
             ) : null}
             {record.status ? (
               <Badge
@@ -2861,6 +2970,7 @@ function RecordDetailPage({
       </div>
 
       <div className="detail-body">
+        {resource === "contacts" && <ContactEmailAnalytics contactId={id} />}
         {tab === "Overview" && (
           <div className="detail-overview">
             {propertiesPanel}
@@ -3048,6 +3158,19 @@ function RecordDetailPage({
         )}
       </div>
 
+      {composeEmail && (resource === "contacts" || resource === "leads") ? (
+        <EmailComposerDrawer
+          recipient={String(record.email || "")}
+          contact={recordName}
+          entity={resource === "contacts" ? "contact" : "lead"}
+          recordId={String(record.id)}
+          onClose={() => setComposeEmail(false)}
+          onSent={() => {
+            // Timeline/inbox refresh is driven by tunaxa:resource-changed.
+          }}
+        />
+      ) : null}
+
         </section>
       </div>
     </div>
@@ -3191,60 +3314,6 @@ function RecordForm({
         )}
       </div>
     </Drawer>
-  );
-}
-
-function ActivitiesPage() {
-  const { items, create, update, remove } = useResource<Row>("activities");
-  const [edit, setEdit] = useState<Row | null | undefined>(undefined);
-  const fields: FieldSpec[] = [
-    { key: "title", label: "Activity title" },
-    {
-      key: "type",
-      label: "Type",
-      type: "select",
-      options: ["Note", "Meeting", "Email", "SMS", "Call"],
-    },
-    { key: "contact", label: "Contact" },
-    { key: "date", label: "Date", type: "date" },
-    { key: "notes", label: "Notes", type: "textarea" },
-  ];
-  return (
-    <SimpleCards
-      title="Activities"
-      description="Meetings, notes and customer touchpoints."
-      icon="activity"
-      items={items}
-      onAdd={() => setEdit(null)}
-      onEdit={setEdit}
-      onDelete={remove}
-      render={(item) => (
-        <>
-          <div className="activity-item-head">
-            <Badge tone="blue">{item.type || "Note"}</Badge>
-            <small>
-              {item.date || new Date(item.createdAt).toLocaleDateString()}
-            </small>
-          </div>
-          <h3>{item.title || "Untitled activity"}</h3>
-          <p>{item.contact || item.notes || "No details"}</p>
-        </>
-      )}
-      modal={
-        edit !== undefined ? (
-          <RecordForm
-            title={`${edit ? "Edit" : "Add"} activity`}
-            fields={fields}
-            initial={edit || {}}
-            onClose={() => setEdit(undefined)}
-            onSave={async (data) => {
-              edit ? await update(edit.id, data) : await create(data);
-              setEdit(undefined);
-            }}
-          />
-        ) : null
-      }
-    />
   );
 }
 
@@ -3856,7 +3925,10 @@ function WorkflowForm({
 }
 
 function WorkflowsPage() {
-  const { items, create, update, remove } = useResource<Row>("workflows");
+  const { items, loading, error, load, create, update, remove } = useResource<Row>("workflows");
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [pickerOpen, setPickerOpen] = useState(() => new URLSearchParams(location.search).get("picker") === "1");
   const [edit, setEdit] = useState<Row | null | undefined>(undefined);
   const [meta, setMeta] = useState<WorkflowMeta>({
     events: [],
@@ -3875,6 +3947,9 @@ function WorkflowsPage() {
         title="Workflows"
         description="Automate follow-ups: pick a trigger, add actions, and Tunaxa runs them server-side."
       >
+        <button type="button" className="btn secondary" onClick={() => setPickerOpen(true)}>
+          <Icon name="workflow" /> Open Canvas
+        </button>
         <button
           className="btn primary"
           disabled={!meta.events.length}
@@ -3884,13 +3959,11 @@ function WorkflowsPage() {
         </button>
       </PageHeader>
 
-      {items.length ? (
+      {loading ? <p role="status">Loading workflows…</p> : error ? (
+        <Empty icon="workflow" title="Could not load workflows" text="Try loading the list again."
+          action={<button type="button" className="btn secondary" onClick={() => load()}>Retry</button>} />
+      ) : items.length ? (
         <>
-          {/* Workflow visualisation avec React Flow */}
-          <WorkflowCanvas
-            workflow={{ event: items[0].event, filter: items[0].filter, actions: items[0].actions }}
-          />
-
           {/* Liste des workflows existants */}
           <div className="workflow-list">
             {items.map((flow) => (
@@ -3981,6 +4054,11 @@ function WorkflowsPage() {
         />
       )}
 
+      {pickerOpen ? (
+        <WorkflowPicker workflows={items} loading={loading} error={error}
+          onRetry={() => load()} onClose={() => setPickerOpen(false)}
+          onSelect={(id) => { setPickerOpen(false); navigate(`/workflows/${encodeURIComponent(id)}`); }} />
+      ) : null}
       {edit !== undefined ? (
         <WorkflowForm
           meta={meta}
@@ -3999,1198 +4077,6 @@ function WorkflowsPage() {
         />
       ) : null}
     </div>
-  );
-}
-
-function CallsPage() {
-  const { items, load, create, remove } = useResource<Row>("calls");
-  const { toast } = useApp();
-  const [number, setNumber] = useState("");
-  const [active, setActive] = useState<Row | null>(null);
-  const [started, setStarted] = useState<number | null>(null);
-  const [ending, setEnding] = useState(false);
-  const [twilio, setTwilio] = useState(false);
-  const keypad = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
-
-  useEffect(() => {
-    api<{ configured: boolean }>("/twilio/status")
-      .then((result) => setTwilio(result.configured))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (active) return;
-    const existing = items.find((call) => call.status === "Connected");
-    if (!existing) return;
-    setActive(existing);
-    setNumber(existing.phone || "");
-    setStarted(
-      existing.startedAt ? new Date(existing.startedAt).getTime() : Date.now(),
-    );
-  }, [items, active]);
-
-  async function startCall() {
-    if (!number.trim()) return toast("Enter a phone number", "error");
-    try {
-      let call;
-      if (twilio) {
-        call = await api<Row>(
-          "/calls/dial",
-          json("POST", { phone: number.trim() }),
-        );
-        toast("Call placed via Twilio");
-      } else {
-        call = await create({
-          phone: number.trim(),
-          direction: "Outbound",
-          status: "Connected",
-          startedAt: new Date().toISOString(),
-          duration: 0,
-        });
-        toast("Call session started");
-      }
-      setActive(call);
-      setStarted(Date.now());
-    } catch (error) {
-      toast((error as Error).message, "error");
-    }
-  }
-
-  async function endCall() {
-    if (!active || ending) return;
-    setEnding(true);
-    try {
-      const duration = started
-        ? Math.max(1, Math.floor((Date.now() - started) / 1000))
-        : 0;
-      const result = await api<{ call: Row; recording?: Row; activity?: Row }>(
-        `/calls/${active.id}/complete`,
-        json("POST", { duration, endedAt: new Date().toISOString() }),
-      );
-      await load();
-      setActive(null);
-      setStarted(null);
-      setNumber("");
-      toast(
-        result.recording
-          ? "Call completed and recording record created"
-          : "Call completed",
-      );
-    } catch (error) {
-      toast((error as Error).message, "error");
-    } finally {
-      setEnding(false);
-    }
-  }
-
-  return (
-    <div className="page">
-      <PageHeader
-        title="Telephony"
-        description="Start calls from the dialer. With Twilio configured, real calls are placed; otherwise Tunaxa logs the local call session."
-      />
-      <div className="calls-grid">
-        <section className="surface dialer-card">
-          <div className="dialer-head">
-            <span className={`phone-status ${active ? "calling" : ""}`}>
-              <i />
-              {active ? "Connected" : "Ready"}
-            </span>
-            <button
-              className="icon-btn"
-              disabled={Boolean(active)}
-              onClick={() => setNumber("")}
-              title="Clear"
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-          <input
-            className="dial-input"
-            aria-label="Phone number"
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-            placeholder="Enter a number"
-            disabled={Boolean(active)}
-          />
-          <div className="keypad">
-            {keypad.map((key) => (
-              <button
-                key={key}
-                disabled={Boolean(active)}
-                onClick={() => setNumber((value) => value + key)}
-              >
-                {key}
-              </button>
-            ))}
-          </div>
-          {active ? (
-            <button
-              className="call-button danger"
-              disabled={ending}
-              onClick={endCall}
-            >
-              <Icon name="phone" /> {ending ? "Ending…" : "End call"}
-            </button>
-          ) : (
-            <button className="call-button" onClick={startCall}>
-              <Icon name="phone" /> {twilio ? "Call via Twilio" : "Start call"}
-            </button>
-          )}
-          <div className="call-note">
-            <Icon name="warning" />
-            <span>
-              {twilio
-                ? "Twilio is configured. Calls are placed through your provider and require a public webhook URL in Settings."
-                : "Actual phone connectivity requires a configured telephony provider. Tunaxa still logs the local call session and related CRM activity."}
-            </span>
-          </div>
-        </section>
-        <section className="surface call-history">
-          <div className="section-head">
-            <div>
-              <h2>Call history</h2>
-              <p>
-                {items.length
-                  ? `${items.length} calls logged`
-                  : "Calls will appear here automatically"}
-              </p>
-            </div>
-          </div>
-          {items.length ? (
-            items.map((call) => (
-              <article className="call-row" key={call.id}>
-                <span
-                  className={`call-direction ${call.direction === "Inbound" ? "received" : ""}`}
-                >
-                  <Icon name="phone" />
-                </span>
-                <div>
-                  <b>{call.contact || call.phone || "Unknown number"}</b>
-                  <small>
-                    {call.direction || "Outbound"} · {call.status || "Logged"} ·{" "}
-                    {call.duration || 0}s
-                    {call.provider ? ` · ${call.provider}` : ""}
-                  </small>
-                </div>
-                <time>{new Date(call.createdAt).toLocaleString()}</time>
-                <button
-                  className="icon-btn tiny danger-link"
-                  onClick={() =>
-                    confirm("Delete this call log?") && remove(call.id)
-                  }
-                  title="Delete call"
-                >
-                  <Icon name="trash" />
-                </button>
-              </article>
-            ))
-          ) : (
-            <Empty
-              icon="phone"
-              title="No calls"
-              text="Use the dialer to make your first call. Call logs are created automatically."
-            />
-          )}
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function RecordingsPage() {
-  const { items, load, remove } = useResource<Row>("recordings");
-  const { toast } = useApp();
-  const [selected, setSelected] = useState<Row | null>(null);
-  const [transcribing, setTranscribing] = useState(false);
-
-  async function summarize(item: Row) {
-    try {
-      const result = await api<Row>(
-        `/recordings/${item.id}/summarize`,
-        json("POST"),
-      );
-      setSelected(result);
-      toast("Summary updated");
-      load();
-    } catch (error) {
-      toast((error as Error).message, "error");
-    }
-  }
-
-  async function transcribe(item: Row) {
-    setTranscribing(true);
-
-    try {
-      const result = await api<Row>(
-        `/recordings/${item.id}/transcribe`,
-        json("POST"),
-      );
-
-      setSelected(result);
-      toast("Transcription ready");
-      await load();
-    } catch (error) {
-      toast((error as Error).message, "error");
-    } finally {
-      setTranscribing(false);
-    }
-  }
-
-  return (
-    <div className="page">
-      <PageHeader
-        title="Recordings"
-        description="Recording records are created automatically from completed calls."
-      />
-      {items.length ? (
-        <section className="surface recordings-list">
-          {items.map((item) => (
-            <article className="recording-row" key={item.id}>
-              <button
-                className="play-btn"
-                disabled={!item.fileUrl}
-                onClick={() => setSelected(item)}
-                title={
-                  item.fileUrl
-                    ? "Open recording"
-                    : "Audio will be available when a provider supplies media"
-                }
-              >
-                <Icon name={item.fileUrl ? "play" : "recording"} />
-              </button>
-              <div className="recording-person">
-                <button
-                  className="recording-title"
-                  onClick={() => setSelected(item)}
-                >
-                  {item.title || item.originalName || "Call recording"}
-                </button>
-                <small>
-                  {item.contact || item.phone || "No linked contact"} ·{" "}
-                  {new Date(item.createdAt).toLocaleString()}
-                </small>
-              </div>
-              <Badge tone={item.fileUrl ? "green" : "amber"}>
-                {item.mediaStatus ||
-                  (item.fileUrl ? "Audio ready" : "Awaiting audio")}
-              </Badge>
-              <div className="row-actions">
-                <button
-                  className="btn secondary compact"
-                  onClick={() => setSelected(item)}
-                >
-                  Open
-                </button>
-                <button
-                  className="icon-btn tiny danger-link"
-                  onClick={() =>
-                    confirm("Delete this recording record?") && remove(item.id)
-                  }
-                  title="Delete"
-                >
-                  <Icon name="trash" />
-                </button>
-              </div>
-            </article>
-          ))}
-        </section>
-      ) : (
-        <Empty
-          icon="recording"
-          title="No recordings"
-          text="Complete a call and Tunaxa will create its recording record automatically when call recording is enabled."
-        />
-      )}
-      {selected ? (
-        <Modal
-          title={selected.title || "Recording"}
-          onClose={() => setSelected(null)}
-          footer={
-            <>
-              <button
-                className="btn secondary"
-                onClick={() => setSelected(null)}
-              >
-                Close
-              </button>
-              <button
-                className="btn secondary"
-                disabled={!selected.fileUrl || transcribing}
-                onClick={() => transcribe(selected)}
-              >
-                <Icon name="ai" />
-                {transcribing ? "Processing transcript..." : "Transcribe"}
-              </button>
-              <button
-                className="btn primary"
-                disabled={!selected.transcript}
-                onClick={() => summarize(selected)}
-              >
-                <Icon name="spark" /> Generate summary
-              </button>
-            </>
-          }
-        >
-          {selected.fileUrl ? (
-            <audio controls src={selected.fileUrl} className="audio-player" />
-          ) : (
-            <div className="media-pending">
-              <Icon name="recording" />
-              <div>
-                <b>Audio is not available yet</b>
-                <p>
-                  This call record was created automatically. A connected
-                  telephony provider can attach the actual call media here.
-                </p>
-              </div>
-            </div>
-          )}
-          <div className="recording-detail">
-            <h3>
-              Summary{" "}
-              {selected.summaryAi ? <Badge tone="green">AI</Badge> : null}
-            </h3>
-            <p>{selected.summary || "No summary yet."}</p>
-            <h3>Transcript</h3>
-
-            <div
-              className="transcript-text"
-              style={{
-                maxHeight: "280px",
-                overflowY: "auto",
-                whiteSpace: "pre-wrap",
-                padding: "12px",
-              }}
-            >
-              {transcribing ? (
-                <span>Processing transcript...</span>
-              ) : selected.transcript ? (
-                selected.transcript
-              ) : (
-                <span>No transcript is available yet.</span>
-              )}
-            </div>
-          </div>
-        </Modal>
-      ) : null}
-    </div>
-  );
-}
-
-function InboxPage() {
-  const { toast } = useApp();
-
-  const [messages, setMessages] = useState<Row[]>([]);
-  const [selectedThread, setSelectedThread] = useState<Row[]>([]);
-  const [activeFilter, setActiveFilter] = useState<
-    "All" | "Unread" | "Sent" | "Tracked"
-  >("All");
-
-  const [page, setPage] = useState(1);
-  const [limit] = useState(20);
-  const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  const [compose, setCompose] = useState(false);
-  const [sending, setSending] = useState(false);
-
-  const [templates, setTemplates] = useState<Row[]>([]);
-  const [templateId, setTemplateId] = useState("");
-  const {
-  reset
-} = useForm<{
-  channel: string;
-  to: string;
-  subject: string;
-  body: string;
-}>({
-  defaultValues: {
-    channel: "Email",
-    to: "",
-    subject: "",
-    body: "",
-  },
-});
-
-  const [draft, setDraft] = useState<Row>({
-    id: "",
-    channel: "Email",
-    to: "",
-    subject: "",
-    body: "",
-  });
-
-  async function loadMessages(targetPage = page) {
-    setLoading(true);
-
-    try {
-      const response = await api<{
-        items: Row[];
-        total: number;
-        page: number;
-        limit: number;
-        hasMore: boolean;
-      }>(
-        `/messages?type=email&page=${targetPage}&limit=${limit}`,
-      );
-
-      setMessages(response.items || []);
-      setTotal(response.total || 0);
-      setHasMore(Boolean(response.hasMore));
-
-      if (response.items?.length && !selectedThread.length) {
-        setSelectedThread([response.items[0]]);
-      }
-    } catch (error) {
-      toast((error as Error).message, "error");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadMessages(page);
-  }, [page]);
-
-  useEffect(() => {
-    api<Row[]>("/templates")
-      .then(setTemplates)
-      .catch(() => {});
-  }, []);
-
-  function applyTemplate(id: string) {
-    setTemplateId(id);
-
-    const template = templates.find((item) => item.id === id);
-
-    if (!template) return;
-
-    setDraft((prev) => ({
-      ...prev,
-      subject: template.subject || "",
-      body: template.body || "",
-    }));
-  }
-
-  function getThreadKey(message: Row) {
-    return `${String(message.to || "").toLowerCase()}::${String(
-      message.subject || "",
-    )
-      .trim()
-      .toLowerCase()}`;
-  }
-
-  const threads = Array.from(
-    messages.reduce((map, message) => {
-      const key = getThreadKey(message);
-
-      if (!map.has(key)) {
-        map.set(key, []);
-      }
-
-      map.get(key)!.push(message);
-
-      return map;
-    }, new Map<string, Row[]>()),
-  ).map(([key, thread]) => ({
-    key,
-    messages: thread.sort(
-      (a, b) =>
-        new Date(a.createdAt || 0).getTime() -
-        new Date(b.createdAt || 0).getTime(),
-    ),
-  }));
-
-  const filteredThreads = threads.filter(({ messages: thread }) => {
-    if (!thread.length) return false;
-
-    if (activeFilter === "Unread") {
-      return thread.some((message) => !message.read);
-    }
-
-    if (activeFilter === "Sent") {
-      return thread.some(
-        (message) =>
-          message.direction === "Outbound" ||
-          message.status === "Sent",
-      );
-    }
-
-    if (activeFilter === "Tracked") {
-      return thread.some(
-        (message) =>
-          Boolean(message.openedAt) || Boolean(message.clickedAt),
-      );
-    }
-
-    return true;
-  });
-
-  function openThread(thread: Row[]) {
-    setSelectedThread(thread);
-
-    const unread = thread.filter((message) => !message.read);
-
-    unread.forEach((message) => {
-      api(`/messages/${message.id}`, json("PATCH", { read: true })).catch(
-        () => {},
-      );
-    });
-
-    setMessages((current) =>
-      current.map((message) =>
-        thread.some((item) => item.id === message.id)
-          ? { ...message, read: true }
-          : message,
-      ),
-    );
-  }
-
-  async function sendMessage(message: Row) {
-    setSending(true);
-
-    try {
-      const saved = await api<Row>(
-        "/messages/send",
-        json("POST", {
-          id: message.id,
-          channel: "Email",
-          to: message.to,
-          subject: message.subject,
-          body: message.body,
-          contact: message.contact,
-        }),
-      );
-
-      setCompose(false);
-      setTemplateId("");
-      setDraft({
-        id: "",
-        channel: "Email",
-        to: "",
-        subject: "",
-        body: "",
-      });
-
-      await loadMessages(page);
-
-      setSelectedThread([saved]);
-
-      toast(
-        saved.deliveredAt
-          ? "Message sent"
-          : saved.status === "Failed"
-            ? "Delivery failed"
-            : "Message saved for later",
-      );
-    } catch (error) {
-      toast((error as Error).message, "error");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  async function deleteMessage(message: Row) {
-    if (!confirm("Delete this message?")) return;
-
-    try {
-      await api(`/messages/${message.id}`, json("DELETE"));
-
-      setSelectedThread([]);
-
-      await loadMessages(page);
-
-      toast("Message deleted");
-    } catch (error) {
-      toast((error as Error).message, "error");
-    }
-  }
-
-  const selectedLastMessage =
-    selectedThread[selectedThread.length - 1] || null;
-
-  return (
-    <div className="page">
-      <PageHeader
-        title="Unified Inbox"
-        description="Manage your email conversations from one place."
-      >
-        <button
-          className="btn primary"
-          onClick={() => {
-            setDraft({
-              id: "",
-              channel: "Email",
-              to: "",
-              subject: "",
-              body: "",
-            });
-            setTemplateId("");
-            setCompose(true);
-          }}
-        >
-          <Icon name="send" /> Compose
-        </button>
-      </PageHeader>
-
-      <section
-        className="surface"
-        style={{
-          overflow: "hidden",
-          minHeight: "650px",
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {/* FILTERS */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "14px 18px",
-            borderBottom: "1px solid var(--border, #e5e7eb)",
-          }}
-        >
-          {(["All", "Unread", "Sent", "Tracked"] as const).map((filter) => (
-            <button
-              key={filter}
-              className={
-                activeFilter === filter
-                  ? "btn primary compact"
-                  : "btn secondary compact"
-              }
-              onClick={() => setActiveFilter(filter)}
-            >
-              {filter}
-            </button>
-          ))}
-
-          <span
-            style={{
-              marginLeft: "auto",
-              fontSize: "12px",
-              opacity: 0.65,
-            }}
-          >
-            {total} email{total !== 1 ? "s" : ""}
-          </span>
-        </div>
-
-        {/* SPLIT PANE */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "360px minmax(0, 1fr)",
-            minHeight: "580px",
-            flex: 1,
-          }}
-        >
-          {/* LEFT PANE */}
-          <aside
-            style={{
-              borderRight: "1px solid var(--border, #e5e7eb)",
-              overflowY: "auto",
-            }}
-          >
-            {loading ? (
-              <div style={{ padding: "30px", textAlign: "center" }}>
-                Loading conversations…
-              </div>
-            ) : filteredThreads.length ? (
-              filteredThreads.map(({ key, messages: thread }) => {
-                const last = thread[thread.length - 1];
-                const unread = thread.some((message) => !message.read);
-                const active = selectedThread.some(
-                  (message) => message.id === last.id,
-                );
-
-                return (
-                  <button
-                    key={key}
-                    onClick={() => openThread(thread)}
-                    style={{
-                      width: "100%",
-                      display: "block",
-                      textAlign: "left",
-                      padding: "16px",
-                      border: "0",
-                      borderBottom:
-                        "1px solid var(--border, #e5e7eb)",
-                      background: active
-                        ? "rgba(59, 130, 246, 0.08)"
-                        : "transparent",
-                      cursor: "pointer",
-                      fontWeight: unread ? 700 : 400,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: "12px",
-                      }}
-                    >
-                      <span>
-                        {last.to || "Unknown recipient"}
-                      </span>
-
-                      <time
-                        style={{
-                          fontSize: "11px",
-                          opacity: 0.6,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {last.createdAt
-                          ? new Date(
-                              last.createdAt,
-                            ).toLocaleDateString()
-                          : ""}
-                      </time>
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: "6px",
-                        fontSize: "13px",
-                        fontWeight: unread ? 700 : 500,
-                      }}
-                    >
-                      {last.subject || "No subject"}
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: "5px",
-                        fontSize: "12px",
-                        opacity: 0.65,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {last.body || "No content"}
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "8px",
-                        marginTop: "9px",
-                        alignItems: "center",
-                      }}
-                    >
-                      {unread ? (
-                        <Badge tone="blue">Unread</Badge>
-                      ) : null}
-
-                      {last.status ? (
-                        <Badge
-                          tone={
-                            last.status === "Sent"
-                              ? "green"
-                              : last.status === "Failed"
-                                ? "red"
-                                : "amber"
-                          }
-                        >
-                          {last.status}
-                        </Badge>
-                      ) : null}
-
-                      {last.openedAt || last.clickedAt ? (
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            opacity: 0.7,
-                          }}
-                        >
-                          <Icon name="eye" /> Tracked
-                        </span>
-                      ) : null}
-                    </div>
-                  </button>
-                );
-              })
-            ) : (
-              <div style={{ padding: "40px 20px" }}>
-                <Empty
-                  icon="inbox"
-                  title="No conversations"
-                  text="No email conversations match this filter."
-                />
-              </div>
-            )}
-
-            {/* PAGINATION */}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "12px",
-                borderTop: "1px solid var(--border, #e5e7eb)",
-                position: "sticky",
-                bottom: 0,
-                background: "var(--surface, white)",
-              }}
-            >
-              <button
-                className="btn secondary compact"
-                disabled={page <= 1 || loading}
-                onClick={() => {
-                  setPage((current) => Math.max(1, current - 1));
-                  setSelectedThread([]);
-                }}
-              >
-                Previous
-              </button>
-
-              <span style={{ fontSize: "12px", opacity: 0.65 }}>
-                Page {page}
-              </span>
-
-              <button
-                className="btn secondary compact"
-                disabled={!hasMore || loading}
-                onClick={() => {
-                  setPage((current) => current + 1);
-                  setSelectedThread([]);
-                }}
-              >
-                Next
-              </button>
-            </div>
-          </aside>
-
-          {/* RIGHT PANE */}
-          <main
-            style={{
-              minWidth: 0,
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            {selectedThread.length ? (
-              <>
-                <header
-                  style={{
-                    padding: "18px 22px",
-                    borderBottom:
-                      "1px solid var(--border, #e5e7eb)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: "16px",
-                  }}
-                >
-                  <div>
-                    <h3 style={{ margin: 0 }}>
-                      {selectedLastMessage?.subject || "No subject"}
-                    </h3>
-
-                    <small style={{ opacity: 0.65 }}>
-                      {selectedLastMessage?.to}
-                    </small>
-                  </div>
-
-                  {selectedLastMessage ? (
-                    <button
-                      className="icon-btn danger-link"
-                      title="Delete message"
-                      onClick={() =>
-                        deleteMessage(selectedLastMessage)
-                      }
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  ) : null}
-                </header>
-
-                <div
-                  style={{
-                    flex: 1,
-                    overflowY: "auto",
-                    padding: "22px",
-                  }}
-                >
-                  {selectedThread.map((message) => {
-                    const outbound =
-                      message.direction === "Outbound";
-
-                    return (
-                      <article
-                        key={message.id}
-                        style={{
-                          marginBottom: "18px",
-                          maxWidth: "85%",
-                          marginLeft: outbound ? "auto" : "0",
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: "11px",
-                            opacity: 0.6,
-                            marginBottom: "6px",
-                          }}
-                        >
-                          {outbound ? "You" : message.to} ·{" "}
-                          {message.createdAt
-                            ? new Date(
-                                message.createdAt,
-                              ).toLocaleString()
-                            : ""}
-                        </div>
-
-                        <div
-                          style={{
-                            padding: "16px",
-                            borderRadius: "12px",
-                            background: outbound
-                              ? "rgba(59, 130, 246, 0.10)"
-                              : "var(--surface-muted, #f5f5f5)",
-                            border:
-                              "1px solid var(--border, #e5e7eb)",
-                            whiteSpace: "pre-wrap",
-                          }}
-                        >
-                          {message.body || "No content"}
-                        </div>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: "8px",
-                            marginTop: "6px",
-                            fontSize: "11px",
-                            opacity: 0.65,
-                          }}
-                        >
-                          {message.status ? (
-                            <span>{message.status}</span>
-                          ) : null}
-
-                          {message.openedAt ? (
-                            <span>
-                              <Icon name="eye" /> Opened{" "}
-                              {message.openCount || 1}×
-                            </span>
-                          ) : null}
-
-                          {message.clickedAt ? (
-                            <span>
-                              Clicked {message.clickCount || 1}×
-                            </span>
-                          ) : null}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-
-                <footer
-                  style={{
-                    padding: "14px 20px",
-                    borderTop:
-                      "1px solid var(--border, #e5e7eb)",
-                    display: "flex",
-                    justifyContent: "flex-end",
-                  }}
-                >
-                  <button
-                    className="btn primary"
-                    disabled={sending}
-                    onClick={() =>
-                      sendMessage({
-                        ...selectedLastMessage,
-                        id: "",
-                        body: "",
-                      })
-                    }
-                  >
-                    <Icon name="send" /> Reply
-                  </button>
-                </footer>
-              </>
-            ) : (
-              <div
-                style={{
-                  flex: 1,
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <Empty
-                  icon="inbox"
-                  title="Select a conversation"
-                  text="Choose an email thread from the list."
-                />
-              </div>
-            )}
-          </main>
-        </div>
-      </section>
-
-      {/* COMPOSE */}
-      {compose ? (
-        <Drawer
-          title="New email"
-          subtitle="Compose a new email message."
-          onClose={() => {
-  setCompose(false);
-  setTemplateId("");
-  reset();
-}}
-          footer={
-            <button
-              className="btn secondary"
-              onClick={() => {
-                setCompose(false);
-                setTemplateId("");
-              }}
-            >
-              Cancel
-            </button>
-          }
-        >
-          <div className="drawer-form">
-            {templates.length ? (
-              <label className="field">
-                <span>Template</span>
-
-                <select
-                  value={templateId}
-                  onChange={(e) => applyTemplate(e.target.value)}
-                >
-                  <option value="">No template</option>
-
-                  {templates.map((template) => (
-                    <option
-                      key={template.id}
-                      value={template.id}
-                    >
-                      {template.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-
-            <label className="field">
-              <span>Recipient *</span>
-
-              <input
-                type="email"
-                value={draft.to || ""}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    to: e.target.value,
-                  }))
-                }
-                placeholder="recipient@example.com"
-              />
-            </label>
-
-            <label className="field">
-              <span>Subject</span>
-
-              <input
-                type="text"
-                value={draft.subject || ""}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    subject: e.target.value,
-                  }))
-                }
-                placeholder="Email subject"
-              />
-            </label>
-
-            <label className="field">
-              <span>Message *</span>
-
-              <textarea
-                value={draft.body || ""}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    body: e.target.value,
-                  }))
-                }
-                placeholder="Write your email…"
-                rows={8}
-              />
-            </label>
-
-            <button
-              className="btn primary"
-              disabled={!draft.to || !draft.body || sending}
-              onClick={() => sendMessage(draft)}
-            >
-              {sending ? "Sending…" : "Send email"}
-            </button>
-          </div>
-        </Drawer>
-      ) : null}
-    </div>
-  );
-}
-
-function SequencesPage() {
-  const { items, create, update, remove } = useResource<Row>("sequences");
-  const [edit, setEdit] = useState<Row | null | undefined>(undefined);
-  const fields: FieldSpec[] = [
-    { key: "name", label: "Sequence name" },
-    { key: "audience", label: "Audience / segment" },
-    { key: "steps", label: "Steps description", type: "textarea" },
-  ];
-  return (
-    <SimpleCards
-      title="Sequences"
-      description="Reusable multi-step outreach plans."
-      icon="sequence"
-      items={items}
-      onAdd={() => setEdit(null)}
-      onEdit={setEdit}
-      onDelete={remove}
-      render={(item) => (
-        <>
-          <div className="deal-top">
-            <Badge tone={item.enabled ? "green" : "neutral"}>
-              {item.enabled ? "Active" : "Paused"}
-            </Badge>
-            <Toggle
-              label={`${item.enabled ? "Disable" : "Enable"} ${item.name || "sequence"}`}
-              value={Boolean(item.enabled)}
-              onChange={(enabled) => update(item.id, { enabled })}
-            />
-          </div>
-          <h3>{item.name || "Untitled sequence"}</h3>
-          <p>{item.audience || "No audience selected"}</p>
-          <small>{item.steps || "No steps added"}</small>
-        </>
-      )}
-      modal={
-        edit !== undefined ? (
-          <RecordForm
-            title={`${edit ? "Edit" : "New"} sequence`}
-            fields={fields}
-            initial={edit || {}}
-            onClose={() => setEdit(undefined)}
-            onSave={async (data) => {
-              edit
-                ? await update(edit.id, data)
-                : await create({ ...data, enabled: false });
-              setEdit(undefined);
-            }}
-          />
-        ) : null
-      }
-    />
   );
 }
 
@@ -5236,50 +4122,6 @@ function LandingPagesPage() {
       synopsis={(r) =>
         `${r.views || 0} views · ${r.conversions || 0} conversions`
       }
-    />
-  );
-}
-function ProductsPage() {
-  return (
-    <CrudTablePage
-      resource="products"
-      title="Products"
-      description="Product catalog with pricing and inventory."
-      icon="cart"
-      fields={productFields}
-      nameKey="name"
-      statusField="status"
-      synopsis={(r) => r.sku || r.category || ""}
-    />
-  );
-}
-function OrdersPage() {
-  return (
-    <CrudTablePage
-      resource="orders"
-      title="Orders"
-      description="Commerce orders, statuses and totals."
-      icon="send"
-      fields={orderFields}
-      nameKey="orderNumber"
-      statusField="status"
-      synopsis={(r) => r.customer || r.email || ""}
-      moneyColumn={["subtotal", "tax", "shipping", "total"]}
-    />
-  );
-}
-function InvoicesPage() {
-  return (
-    <CrudTablePage
-      resource="invoices"
-      title="Invoices"
-      description="Bill customers and track payments."
-      icon="invoice"
-      fields={invoiceFields}
-      nameKey="number"
-      statusField="status"
-      synopsis={(r) => r.customerName || r.customerEmail || ""}
-      moneyColumn={["amount", "tax"]}
     />
   );
 }
@@ -5339,45 +4181,6 @@ function AttendancePage() {
       nameKey="employee"
       statusField="status"
       synopsis={(r) => r.date || ""}
-    />
-  );
-}
-
-function QuotesPage() {
-  return (
-    <CrudTablePage
-      resource="quotes"
-      title="Quotes"
-      description="Generate and track quotes (estimate-to-contract)."
-      icon="quote"
-      fields={quoteFields}
-      columns={quoteFields.filter((field) =>
-        ["number", "customer", "total", "status", "expiryDate"].includes(
-          field.key,
-        ),
-      )}
-      nameKey="number"
-      statusField="status"
-      synopsis={(r) => r.customer || r.deal || ""}
-      moneyColumn={["total"]}
-      renderEditor={(props) => <QuoteForm {...props} />}
-    />
-  );
-}
-function ContractsPage() {
-  return (
-    <CrudTablePage
-      resource="contracts"
-      title="Contracts"
-      description="Subscription terms, renewals and recurring revenue."
-      icon="contract"
-      fields={contractFields}
-      nameKey="name"
-      statusField="status"
-      synopsis={(r) =>
-        `${r.customer || ""}${r.billingFrequency ? " · " + r.billingFrequency : ""}`
-      }
-      moneyColumn={["value", "mrr"]}
     />
   );
 }
@@ -6136,7 +4939,7 @@ function ForecastPage() {
       .then(([dealResult, pipelineResult]) => {
         const dealItems = Array.isArray(dealResult)
           ? dealResult
-          : dealResult?.items || [];
+          : dealResult?.data || dealResult?.items || [];
         setDeals(dealItems);
 
         const pipelineItems = Array.isArray(pipelineResult)
@@ -6388,60 +5191,7 @@ function ForecastPage() {
         </div>
 
         {chartData.length > 0 ? (
-          <div style={{ width: "100%", height: 420 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={chartData}
-                margin={{
-                  top: 20,
-                  right: 20,
-                  left: 10,
-                  bottom: 10,
-                }}
-              >
-                <CartesianGrid strokeDasharray="3 3" />
-
-                <XAxis dataKey="label" />
-
-                <YAxis tickFormatter={(value) => money(value)} />
-
-                <Tooltip
-                  formatter={(value: any, name: any, item: any) => {
-                    if (name === "pipeline") {
-                      return [
-                        money(Number(value)),
-                        `Weighted pipeline (${Number(item?.payload?.probability || 0).toFixed(0)}%)`,
-                      ];
-                    }
-
-                    return [
-                      money(Number(value)),
-                      name === "historical" ? "Historical won revenue" : name,
-                    ];
-                  }}
-                />
-
-                <Legend />
-
-                <Bar
-                  dataKey="pipeline"
-                  name="Pipeline forecast"
-                  fill="#8b5cf6"
-                  fillOpacity={0.65}
-                  radius={[4, 4, 0, 0]}
-                />
-
-                <Line
-                  type="monotone"
-                  dataKey="historical"
-                  name="Historical won revenue"
-                  stroke="#10b981"
-                  strokeWidth={3}
-                  dot={{ r: 4 }}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+          <RevenueForecastChart chartData={chartData} money={money} />
         ) : (
           <Empty
             icon="trend"
@@ -6604,8 +5354,8 @@ function AuditPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api<{ items: Row[] }>("/audit")
-      .then((result) => setItems(result.items))
+    api<{ data: Row[] }>("/audit")
+      .then((result) => setItems(result.data))
       .catch((error) => toast((error as Error).message, "error"))
       .finally(() => setLoading(false));
   }, [toast]);
@@ -7179,8 +5929,8 @@ function TemplatesManager() {
   const [edit, setEdit] = useState<Row | null | undefined>(undefined);
 
   useEffect(() => {
-    api<Row[]>("/templates")
-      .then(setTemplates)
+    api<{ data: Row[] }>("/templates")
+      .then((result) => setTemplates(result.data))
       .catch(() => {});
   }, []);
 
@@ -7302,7 +6052,7 @@ function SettingsPage() {
         <section className="surface settings-card">Loading…</section>
       </div>
     );
-    
+
  async function save(data: Record<string, any>) {
   try {
     const saved = await api<Record<string, any>>(
@@ -7691,7 +6441,9 @@ function FormsPage() {
     window.addEventListener("tunaxa:resource-changed", load);
     return () => window.removeEventListener("tunaxa:resource-changed", load);
   }, []);
-  const publicBase = "http://127.0.0.1:3000";
+  // Public form URLs are served by the same origin the SPA is loaded from: the
+  // Vite dev server proxies /api, and in production a reverse proxy fronts both.
+  const publicBase = window.location.origin;
   return (
     <SimpleCards
       title="Forms"
@@ -7968,147 +6720,6 @@ function FormEditor({
   );
 }
 
-function WebhooksPage() {
-  const { toast } = useApp();
-  const { items, create, update, remove } =
-    useResource<Row>("webhookEndpoints");
-  const [edit, setEdit] = useState<Row | null | undefined>(undefined);
-  return (
-    <SimpleCards
-      title="Webhooks"
-      description="Inbound webhook endpoints that trigger workflows."
-      icon="webhook"
-      items={items}
-      onAdd={() => setEdit(null)}
-      onEdit={setEdit}
-      onDelete={remove}
-      render={(item) => (
-        <>
-          <div className="deal-top">
-            <Badge tone={item.enabled ? "green" : "neutral"}>
-              {item.enabled ? "Active" : "Disabled"}
-            </Badge>
-            <Toggle
-              label={`${item.enabled ? "Disable" : "Enable"} ${item.name || "webhook endpoint"}`}
-              value={Boolean(item.enabled)}
-              onChange={(enabled) => update(item.id, { enabled })}
-            />
-          </div>
-          <h3>{item.name || "Untitled endpoint"}</h3>
-          <p>{item.description || "No description"}</p>
-          <small>
-            {item.requestCount || 0} requests ·{" "}
-            {item.lastReceivedAt
-              ? new Date(item.lastReceivedAt).toLocaleString()
-              : "No deliveries yet"}
-          </small>
-          {item.url ? (
-            <button
-              className="btn ghost compact"
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(item.url)
-                  .then(() => toast("Webhook URL copied"))
-              }
-            >
-              <Icon name="copy" /> Copy URL
-            </button>
-          ) : null}
-        </>
-      )}
-      modal={
-        edit !== undefined ? (
-          <WebhookEditor
-            initial={edit || null}
-            onClose={() => setEdit(undefined)}
-            onSave={async (data) => {
-              edit ? await update(edit.id, data) : await create(data);
-              setEdit(undefined);
-            }}
-          />
-        ) : null
-      }
-    />
-  );
-}
-
-function WebhookEditor({
-  initial,
-  onClose,
-  onSave,
-}: {
-  initial: Row | null;
-  onClose: () => void;
-  onSave: (data: Record<string, any>) => Promise<void>;
-}) {
-  const { toast } = useApp();
-  const [name, setName] = useState(initial?.name || "");
-  const [description, setDescription] = useState(initial?.description || "");
-  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
-  const [busy, setBusy] = useState(false);
-  async function save() {
-    if (!String(name).trim())
-      return toast("Endpoint name is required", "error");
-    setBusy(true);
-    try {
-      await onSave({
-        name: name.trim(),
-        description: description.trim(),
-        enabled,
-      });
-    } catch (error) {
-      toast((error as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Drawer
-      title={initial?.id ? "Edit webhook" : "New webhook"}
-      subtitle="A URL you can POST JSON payloads to in order to trigger workflows."
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn primary" disabled={busy} onClick={save}>
-            {busy ? "Saving…" : initial?.id ? "Save webhook" : "Create webhook"}
-          </button>
-        </>
-      }
-    >
-      <div className="drawer-form">
-        <label className="field">
-          <span>Endpoint name *</span>
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Product signup webhook"
-          />
-        </label>
-        <label className="field">
-          <span>Description</span>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={3}
-            placeholder="What triggers this webhook?"
-          />
-        </label>
-        <div className="setting-toggle">
-          <div>
-            <b>Enabled</b>
-            <p>Accept inbound deliveries at this endpoint.</p>
-          </div>
-          <Toggle label="Enable webhook endpoint" value={enabled} onChange={setEnabled} />
-        </div>
-      </div>
-    </Drawer>
-  );
-}
-
 function SimpleCards({
   title,
   description,
@@ -8259,20 +6870,22 @@ function AppInner() {
   if (user)
     return (
       <OnboardingGate userId={user.id}>
-        <Suspense fallback={<div className="table-loading">Loading…</div>}>
+        <RouteBoundary onRetry={retryLazyRoutes}>
           <AppRoutes />
-        </Suspense>
+        </RouteBoundary>
       </OnboardingGate>
     );
 
   if (unauthView === "pricing") {
     return (
-      <PricingPage
-        onNavigateToHome={navigateToHome}
-        onNavigateToLogin={navigateToLogin}
-        onNavigateToDemo={navigateToDemo}
-        onNavigateToSetup={navigateToLogin}
-      />
+      <RouteBoundary onRetry={retryLazyRoutes} label="Loading pricing…">
+        <PricingPage
+          onNavigateToHome={navigateToHome}
+          onNavigateToLogin={navigateToLogin}
+          onNavigateToDemo={navigateToDemo}
+          onNavigateToSetup={navigateToLogin}
+        />
+      </RouteBoundary>
     );
   }
 
@@ -8287,12 +6900,14 @@ function AppInner() {
   }
 
   return (
-    <HomePage
-      onNavigateToLogin={navigateToLogin}
-      onNavigateToPricing={navigateToPricing}
-      onNavigateToDemo={navigateToDemo}
-      onNavigateToSetup={navigateToLogin}
-    />
+    <RouteBoundary onRetry={retryLazyRoutes} label="Loading home…">
+      <HomePage
+        onNavigateToLogin={navigateToLogin}
+        onNavigateToPricing={navigateToPricing}
+        onNavigateToDemo={navigateToDemo}
+        onNavigateToSetup={navigateToLogin}
+      />
+    </RouteBoundary>
   );
 }
 

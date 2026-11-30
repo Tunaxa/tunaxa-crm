@@ -7,21 +7,6 @@ and this project adheres to Semantic Versioning.
 ## [Unreleased]
 
 ### Added
-- **Goal Tracking Schema Migration (Migration 010):**
-  - Added `backend/db/migrations/010_goals.sql` creating the `goals` table with `TEXT` primary keys, `workspace_id` tenant isolation, `type` (`revenue`, `activity`, `deal`), `target`, `period` (`monthly`, `quarterly`, `annual`), `assigned_to`, `assigned_type`, `start_date`, `end_date`, `status`, and `update_updated_at_column()` trigger with secondary indexes.
-- **Goals Repository & Entity Shape Mapping:**
-  - Implemented `backend/db/repositories/goals.js` with CRUD operations, tenant workspace filtering, pagination, and whitelisted sorting.
-  - Registered repository in `backend/db/repositories/index.js` under `goals`.
-  - Configured bidirectional mapping and aliases (`assignedTo`, `startDate`, `endDate`) in `backend/db/legacy-shape.js` and added `goals` to `PG_RESOURCES`.
-- **Live Goal Progress Calculation Engine (`backend/services/goals.js`):**
-  - Implemented `calculateGoalProgress()` computing actuals vs. targets from live CRM data across `revenue` (closed won deal values), `activity` (logged activities), and `deal` (created deals) metrics.
-  - Added date boundary resolution for `monthly`, `quarterly`, and `annual` periods with automatic UTC window calculation.
-  - Added pace tracking computing percentage, remaining value, and status (`achieved`, `on_track`, `at_risk`, `behind`) with an in-memory JSON fallback.
-- **Goal Tracking API Routes (`backend/routes/goals.js`):**
-  - Added authenticated endpoints: `GET /api/goals`, `POST /api/goals`, `GET /api/goals/:id`, `PUT /api/goals/:id`, `DELETE /api/goals/:id`, and `GET /api/goals/:id/progress`.
-  - Registered route module in `backend/server.js` with `admin`/`member` RBAC validation.
-- **Goal Tracking Test Suite (`backend/__tests__/goals.test.js`):**
-  - Added 23 unit and integration tests covering goal CRUD, input validation, revenue/activity/deal progress calculations, pace status evaluation, and workspace isolation.
 - **Custom Report Aggregation Engine (`backend/services/reports.js`):**
   - Implemented `runReportQuery()` supporting dynamic grouping and metric aggregations (`count`, `sum`, `avg`) across core, revenue, and marketing/service entities.
   - Added strict SQL injection protection: identifier regex validation (`/^[a-zA-Z0-9_]+$/`), column whitelisting, and property mapping via `RESOURCE_MAPPINGS` in `backend/db/legacy-shape.js`.
@@ -40,10 +25,6 @@ and this project adheres to Semantic Versioning.
   - Added 11 unit and integration tests covering queue fallback, immediate 201 response on upload, worker background processing, transcript persistence, SSE event delivery, failure handling, and async route modes.
 
 ### Changed
-- **Test Database Setup (`backend/__tests__/setup.js`):**
-  - Included `goals` in the test database `TRUNCATE TABLE ... CASCADE;` cleanup routine.
-- **Resource Numeric Coercion (`backend/routes/resources.js`):**
-  - Added numeric coercion for `target` to ensure consistent JSON types.
 - **Recording Upload Route (`backend/routes/recordings.js`):**
   - Decoupled synchronous transcription from `POST /api/recordings/upload`; returns immediately with HTTP 201 Created and `status: 'queued'` with job metadata.
   - Added support for asynchronous background transcription on `POST /api/recordings/:id/transcribe` via `?async=true` returning HTTP 202 Accepted.
@@ -145,6 +126,7 @@ and this project adheres to Semantic Versioning.
   - `update_updated_at_column()` trigger on all 6 tables and 28 secondary indexes (34 total including the 6 primary keys), including a `UNIQUE` index on `forms.permalink`, which `routes/forms.js` enforces and uses as its public lookup key.
   - Column names follow what the application actually writes rather than the obvious label, because several differ: `campaigns.channel` (not `type`), `tickets.stage` (not `status` — `routes/tickets.js` `slaStatus()` branches on it), `surveys.name` as `NOT NULL` (not `title`, which no code path writes), `email_lists.subscribers INTEGER` (the store holds a count, coerced by `helpers.js`, not an address array), and `tickets.contact`/`contact_email` (the legacy record stores a free-text contact name and has no contact id).
 - **Marketing & Service Backfill Script:** Added `scripts/migrate-marketing-service-to-pg.js`, an idempotent batch upsert from `readDb()` that tolerates the `forms` and `tickets` keys being absent (both are created lazily by their route modules and are absent from `db.json`), accepts `email_lists`/`emailLists` and `survey_responses`/`surveyResponses` key aliases, JSON-serializes every JSONB parameter, mirrors each column's SQL default in a `DEFAULTS` map so an absent key lands on the default rather than an explicit `NULL` that would override it, and preserves historical `created_at`/`updated_at` on insert while excluding `created_at` from the update set. All six source arrays are currently empty, so it migrates 0 rows; it is safe to re-run once data exists.
+- User preferences API (`GET` / `PUT /api/users/me/preferences`) now persists per-user preferences under `db.settings.userPreferences[userId]` instead of on the user record in `db.users`, and the page-size preference is stored under the canonical `tablePageSize` property while still accepting and returning the legacy `pageSize` key used by `web/src/App.tsx` (mapped on the wire). The PUT route now also strictly validates that `theme` is `light` or `dark`, `sidebarCollapsed` is a boolean, and the page size is a positive number; the login and `/api/auth/me` responses continue to surface the saved preferences so the frontend initialization sequence is unchanged.
 - New database seed script (`backend/db/seed.js`, run via `npm run seed`) that populates the JSON store with realistic sample data — 20 contacts, 15 leads, 10 companies, 8 deals, 10 tasks, 5 activities, and an admin user (`admin@tunaxa.com` / `tunaxa2024`, role `admin`). Seeding is idempotent: re-running skips records that already exist instead of duplicating them.
 - CSV downloads for leads, contacts, and companies, backed by the authenticated `/api/:resource/export.csv` endpoint.
 - Goal progress bars and 50%, 75%, and 100% milestone badges on the Goals page, with red, amber, and green progress states.
@@ -162,6 +144,7 @@ and this project adheres to Semantic Versioning.
 - Parameterized PostgreSQL repository layer for Contacts and Leads with CRUD, pagination, search, and validated sorting.
 - PostgreSQL repository layer for Companies, Deals, Tasks, and Activities with CRUD, pagination, search, sorting whitelists, and pipeline aggregation.
 - Redis query caching with 60s TTL and pattern-based invalidation across core repository findAll queries.
+- Search: `GET /api/search` now returns results grouped by entity type (`{ contacts, leads, companies, deals, tasks, recordings }`) with per-type section headers in the global search dropdown, and resource list endpoints (`GET /api/:resource?q=`) now match specific meaningful fields (`name`, `email`, `company`, `phone`, `title`, `subject`, …) instead of string-searching entire serialized records, which keeps search efficient and avoids surfacing hidden data.
 
 ### Changed
 
@@ -183,13 +166,32 @@ and this project adheres to Semantic Versioning.
 - AXA-154: Optimized the login background as WebP, self-hosted/preloaded Geist WOFF2 fonts, and deferred optional Sentry loading to reduce production preview render blocking and initial JavaScript.
 - Optimized the login background as WebP, self-hosted/preloaded Geist WOFF2 fonts, and deferred optional Sentry loading to reduce production preview render blocking and initial JavaScript.
 - Per-route `ErrorBoundary` instances now get `key={location.pathname}`, so client-side navigation remounts a fresh boundary instead of carrying over a previously caught error's fallback UI.
+- CSV exports (`GET /api/:resource/export.csv`) now stream through native Node.js streams (`Readable.from` + `stream.pipeline`) instead of buffering the entire dataset in memory: rows are field-masked one chunk at a time as they pass through the pipeline, and the header row is derived from the first record only (with the built-in and custom field definitions as a fallback, so empty datasets still export a header and end the stream cleanly). Response headers (`Content-Type: text/csv; charset=utf-8` and the `Content-Disposition` attachment filename) are unchanged.
+- Comprehensive Week 3 backend code review: added JSDoc documentation, route signature specs, and architectural audit coverage.
+
 
 ### Fixed
 
+- Upload endpoints rate limiting: applied shared IP-based rate limiting across all upload routes.
+- Test harness stability: isolated test database paths and ensured serial execution configurations for Windows environments.
+- **Stale Repository SQL Assertions (`backend/db/repositories/__tests__/`):**
+  - Four repository tests (`contacts`, `companies`, `leads`, `email-lists`) asserted on the pre-merge `custom_fields = $n` overwrite form and on a structured object in the bound parameters, so they failed against the JSONB merge rewrite introduced with the atomic duplicate merge engine. Both expectations now assert the merge expression `COALESCE(custom_fields, '{}'::jsonb) || $n::jsonb` and the serialized JSON parameter that the `::jsonb` cast requires. Assertions were tightened to name the merge explicitly rather than loosened to a substring that would match either form.
+- **Email Dedup Case Sensitivity (`backend/services/dedup.js`):**
+  - `emailMetric` compared the raw address strings for the exact-match check, so `Sarah.Connor@Acme.com` and `sarah.connor@acme.com` failed equality and fell through to the same-domain near-miss branch, scoring 0.5 instead of 1.0. Both addresses are now normalized before any comparison, so casing can no longer suppress the exact-match path. Found by the new suite's first run.
+- **Database Probe Race in Test Harness (`backend/__tests__/atomic-merge-fuzzy.test.js`):**
+  - The Postgres availability flag was assigned in `beforeAll`, but `describe.skipIf()` is evaluated while Vitest is still collecting files — before any lifecycle hook runs — so every database and HTTP assertion was skipped while the suite reported success. Replaced with a module-scope top-level `await` probe, and an unreachable database now logs a warning instead of quietly passing.
+- **Session Token Refresh Endpoint (`backend/routes/auth.js`):**
+  - Resolved unhandled `ReferenceError` on `POST /api/auth/refresh` caused by undeclared variables (`session`, `user`, `nextToken`) and removed dead `readDb()` call.
+  - Implemented atomic session token rotation inside `mutateDb`: validates caller sessions against `sessionIsExpired()`, prunes expired or orphaned sessions, immediately revokes the presented token, issues a new 32-byte cryptographic hex token, records a session refresh audit log, and returns `{ token, user }` sanitized via `publicUser()`.
+  - Added dedicated `refreshLimiter` rate limiter (30 requests/minute) isolated from the login endpoint bucket.
+  - Cleared the codebase's sole remaining `no-undef` ESLint violation.
 - `scripts/migrate-revenue-to-pg.js` silently discarded every legacy timestamp: `created_at`/`updated_at` were computed in `main()` but never added to the `INSERT` column list, so every backfilled row received the column default `NOW()` instead of the record's real `createdAt`/`updatedAt`. Both columns are now inserted, and `created_at` is deliberately excluded from the `ON CONFLICT (id) DO UPDATE` assignment list so a re-run cannot restamp an original creation date. `updated_at` is left to the `update_updated_at_column()` trigger, which already overwrites it on every write. Found by a fixture pass on migration 007; the revenue backfill had never been run against non-empty data, so the bug was latent.
 - Backend failed to start locally: runtime data file `backend/data/db.json` was missing, so `app.listen(3001)` never ran; restored the tracked `db.json.bac` seed to `db.json`, unblocking `npm run server` and `npm start`. (Note: `db.json` is gitignored runtime data.)
 - `npm test` previously invoked `jest` (not installed); it now runs `vitest run`, matching the runner the backend suite actually uses (tests import from `vitest`, and `server.js` already skips `app.listen(3001)` when `VITEST === "true"`).
 - Duplicate merge now happens atomically: `POST /api/duplicates/merge` accepts a `mergeIds` array and merges an entire duplicate group in a single `mutateDb()` call, and the Duplicates page sends all IDs in one request instead of looping per-merge HTTP calls, so a mid-merge failure can no longer leave partial/corrupted state.
+- `npm run build` failed inside the container image: `package-lock.json` was generated on Windows and records only the `win32` variants of Rollup and Esbuild, so `npm ci` on `node:22-alpine` left `node_modules/@rollup` and `node_modules/@esbuild` empty and Vite aborted with `Cannot find module @rollup/rollup-linux-x64-musl` (npm/cli#4828). The Dockerfile now installs both binaries at versions read from the already-resolved `rollup` and `esbuild` packages, so they cannot drift from the lockfile.
+- `web/src/styles/app.css`: an unclosed `@media (max-width: 700px)` block (introduced in `a1983c4`) swallowed roughly 180 following lines and broke the PostCSS build with "Unclosed block".
+- `web/src/lib/api.ts`: an orphaned duplicate tail of `requestWithRetry` was left behind by an earlier revision, producing an esbuild `Unexpected "catch"` parse error; the dead fragment is removed.
 
 ### Testing
 
@@ -206,7 +208,9 @@ and this project adheres to Semantic Versioning.
 - Added focused tests for progress colors, capped progress-bar width, and newly crossed milestone detection; production build and targeted lint/type checks pass.
 - Added focused unit coverage for line totals, discount-before-tax calculations, percentage limits, negative values, rounding, and legacy item normalization; production build and targeted lint/type checks pass.
 - Lighthouse on the production preview with the local API running improved the login screen from 86/95/100 to 98/95/100 (Performance/Accessibility/Best Practices); `npm run build`, TypeScript type-check, and targeted ESLint checks passed.
+- Atomic merge & fuzzy dedup (`backend/__tests__/atomic-merge-fuzzy.test.js`) — 27/27 passing against a real PostgreSQL database.
 - Webhook delivery logging (inbound) — verified by the webhook-Endpoints vitest suite (`backend/__tests__/forms-webhooks.test.js`, 18/18 passing in isolation) and manually via the API: `npm run server`, authenticate (`POST /api/auth/login`, or reuse a live session token from `backend/data/db.json`), `POST /api/webhookEndpoints` with `{"name":"Manual test","enabled":true}` and note the returned `id`/`url`, then `POST <url>` with `Content-Type: application/json` (repeat 3×) and `GET /api/webhookEndpoints/:id/deliveries` with `Authorization: Bearer $TOKEN` → newest-first rows with `status:"received"`, captured `contentType`/`remoteIp`, and per-endpoint `attemptNumber` incrementing 1→2→3…; same GET without a token → 401, bogus endpoint id with a token → 404.
+- Deep health check (`backend/__tests__/health-deep.test.js`) — 26/26 passing, and mutation-verified: dropping `requireRole('admin')`, never returning 503, mislabelling the postgres or redis failure status, breaking `REDIS_URL` precedence, ignoring SMTP or AI provider configuration, dropping the flattened status fields, and ignoring postgres failure in the composite were each caught. Full suite at 966 passed / 21 pre-existing baseline failures / 1 skipped, a delta of exactly +26 over the prior 962, so no regressions. Note that the 21 failures are the known baseline in `hubspot-parity`, `graphql`, `extensions`, `new-features`, `emailSync` and `hubspot-parity-2`; a `transcription-queue` failure also appeared in one full run and did not reproduce in isolation or on a clean re-run, consistent with the existing parallel-execution flakiness around the shared `test-db.json`.
 
 ### Security
 
